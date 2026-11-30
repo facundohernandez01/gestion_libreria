@@ -1,7 +1,7 @@
 """Cola de entregas IntraShop: separa cobro confirmado de retiro físico."""
 import sqlite3
 from fastapi import APIRouter, Header, HTTPException, Depends
-from pos_auth import require_delivery
+from pos_auth import require_delivery, require_delivery_terminal
 from pydantic import BaseModel, Field
 import re
 from core.settings import settings
@@ -103,7 +103,7 @@ def list_totems(operador: str = Depends(require_delivery)):
 
 
 @router.post("/{order_id}/tomar")
-def tomar_comanda(order_id: int, operador: str = Depends(require_delivery), x_terminal_id: str = Header(default="")):
+def tomar_comanda(order_id: int, operador: str = Depends(require_delivery_terminal), x_terminal_id: str = Header(default="")):
     with connect() as conn:
         ensure_schema(conn)
         conn.execute("BEGIN IMMEDIATE")
@@ -168,7 +168,7 @@ def update_order(order_id: int, body: EntregaUpdate, operador: str = Depends(req
     with connect() as conn:
         ensure_schema(conn)
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT estado, tomado_por FROM intrashop_entregas WHERE id=?", (order_id,)).fetchone()
+        row = conn.execute("SELECT estado, tomado_por, tomado_terminal FROM intrashop_entregas WHERE id=?", (order_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Pedido no encontrado")
         if row["tomado_por"] != operador or row["tomado_terminal"] != x_terminal_id:

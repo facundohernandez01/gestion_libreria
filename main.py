@@ -201,6 +201,7 @@ class LibreriaApp:
 
         # Escape cierra el modal abierto (login, ajustes, venta, etc.)
         page.on_keyboard_event = self._on_keyboard
+        self._monitor_licencia = self.page.run_task(self._vigilar_licencia)
 
         if self.es_web:
             try:
@@ -315,8 +316,6 @@ class LibreriaApp:
 
     def iniciar(self):
         from utils import licencia as _lic
-        if self._monitor_licencia is None:
-            self._monitor_licencia = self.page.run_task(self._vigilar_licencia)
 
         if not _lic.esta_activada_local():
             self.mostrar_activacion_licencia()

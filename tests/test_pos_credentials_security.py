@@ -116,10 +116,18 @@ def test_credenciales_individuales_canje_rotacion_y_revocacion(tmp_path):
             devices.canjear(conn, code, b)
         other = devices.canjear(conn, devices.emitir_codigo(conn, "Caja B"), b)
         assert token != other
+        with pytest.raises(ValueError):
+            devices.canjear(conn, devices.emitir_codigo(conn, "Impostor"), a)
+        assert devices.autorizado(conn, token)
         assert devices.revocar(conn, a)
         assert not devices.autorizado(conn, token)
         assert devices.autorizado(conn, other)
-        renewed = devices.canjear(conn, devices.emitir_codigo(conn, "Caja A"), a)
+        with pytest.raises(ValueError):
+            devices.canjear(conn, devices.emitir_codigo(conn, "Caja A"), a)
+        recovery = devices.emitir_codigo(conn, "Caja A", target_terminal=a)
+        with pytest.raises(ValueError):
+            devices.canjear(conn, recovery, b)
+        renewed = devices.canjear(conn, recovery, a)
         assert devices.autorizado(conn, renewed)
         assert not devices.autorizado(conn, token)
         assert len(devices.listar(conn)) == 2
@@ -170,6 +178,10 @@ def test_sesion_de_caja_revocada_no_recupera_acceso(tmp_path, monkeypatch):
     body = pos_auth.LoginRequest(usuario=admin["usuario"], clave="TestSeguro123456789")
     session = pos_auth.login(body, tid, request)["access_token"]
     assert pos_auth.require_delivery("Bearer " + session) == admin["usuario"]
+    assert pos_auth.require_delivery_terminal("Bearer " + session, tid) == admin["usuario"]
+    with pytest.raises(Exception) as mismatch:
+        pos_auth.require_delivery_terminal("Bearer " + session, "caja-" + "b"*32)
+    assert mismatch.value.status_code == 403
     with db._connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         devices.revocar(conn, tid)

@@ -120,6 +120,16 @@ def require_delivery(authorization: str | None = Header(default=None)):
     return session[0]
 
 
+def require_delivery_terminal(authorization: str | None = Header(default=None),
+                              x_terminal_id: str = Header(default="")):
+    operador = require_delivery(authorization)
+    with _lock:
+        session = _sessions.get(authorization[7:])
+    if not session or session[3] != x_terminal_id:
+        raise HTTPException(403, "La sesión no corresponde a esta terminal")
+    return operador
+
+
 def require_config(authorization: str | None = Header(default=None)):
     operador = require_delivery(authorization)
     with DatabaseManager()._connect() as conn:

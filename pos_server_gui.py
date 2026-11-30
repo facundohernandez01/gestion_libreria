@@ -387,7 +387,7 @@ class ServerConsole:
             messagebox.showerror("Vincular caja", str(exc), parent=self.root)
 
     def administrar_cajas_vinculadas(self):
-        from services.pos_device_credentials import listar, revocar, modo_estricto, configurar_modo_estricto
+        from services.pos_device_credentials import listar, revocar, modo_estricto, configurar_modo_estricto, emitir_codigo
         if not self._autorizar_kit_instalacion():
             return
         window = tk.Toplevel(self.root)
@@ -422,6 +422,22 @@ class ServerConsole:
                 revocar(conn, tid)
             refresh()
 
+        def recuperar():
+            selected = table.selection()
+            if not selected or not self._autorizar_kit_instalacion():
+                return
+            nombre, tid, estado = table.item(selected[0], "values")
+            if estado != "Revocada":
+                messagebox.showinfo("Recuperar caja", "Revocá primero la credencial de esta caja.", parent=window)
+                return
+            try:
+                with sqlite3.connect(settings.db_path, timeout=10) as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    code = emitir_codigo(conn, nombre, target_terminal=tid)
+                messagebox.showinfo("Código de recuperación", "Ingresá este código en la caja original (10 minutos, un solo uso):\n\n" + code, parent=window)
+            except (ValueError, sqlite3.Error) as exc:
+                messagebox.showerror("Recuperar caja", str(exc), parent=window)
+
         def cambiar_politica():
             if not self._autorizar_kit_instalacion():
                 return
@@ -443,6 +459,7 @@ class ServerConsole:
         actions = ttk.Frame(pane)
         actions.pack(fill="x", pady=8)
         ttk.Button(actions, text="Revocar credencial", command=retirar).pack(side="left")
+        ttk.Button(actions, text="Recuperar caja…", command=recuperar).pack(side="left", padx=6)
         policy_button = ttk.Button(actions, command=cambiar_politica)
         policy_button.pack(side="right")
         refresh()
