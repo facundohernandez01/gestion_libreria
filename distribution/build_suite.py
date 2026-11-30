@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +48,7 @@ def zip_tree(source, destination):
         raise RuntimeError("Empty build")
     for path in files:
         if path.suffix.lower() in BLOCKED_SUFFIXES or path.name.lower() in {
-            "licencia.json", "login_recordado.json", "sesiones_web.json", "device_id.txt", "client_api_key",
+            ".demo_lock", "licencia.json", "login_recordado.json", "sesiones_web.json", "device_id.txt", "client_api_key",
         }:
             # PyInstaller may include dependency public CA bundles; these are
             # not merchant certificates. Fail closed until explicitly reviewed.
@@ -80,29 +79,12 @@ def windows_setup(role, source, output):
         f"/DRole={role}", f"/DAppExe={executables[0].name}",
         str(ROOT / "distribution" / "windows_setup.iss"), cwd=ROOT)
 
-def linux_setup(role, source, output):
-    """Make an assisted per-user bundle from the already validated build tree."""
-    prefix = "Kiosmico" if role == "pos" else "IntraShopServer"
-    executable = "kiosmico" if role == "pos" else "IntraShopServer"
-    if not (source / executable).is_file():
-        raise RuntimeError(f"Missing Linux executable: {executable}")
-    with tempfile.TemporaryDirectory(prefix="intrashop-linux-setup-") as tmp:
-        root = Path(tmp)
-        script = root / "Instalar.sh"
-        shutil.copy2(ROOT / "distribution" / "linux_install.sh", script)
-        script.chmod(0o755)
-        (root / "role.txt").write_text(role, encoding="ascii")
-        with tarfile.open(output / f"{prefix}-linux-setup.tar.gz", "w:gz") as archive:
-            archive.add(script, arcname="Instalar.sh")
-            archive.add(root / "role.txt", arcname="role.txt")
-            archive.add(source, arcname="payload")
-
 def build(role, output, platform):
-    with tempfile.TemporaryDirectory(prefix="intrashop-build-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kiosmico-build-") as tmp:
         stage = Path(tmp)
         copy_modules(stage)
         if role == "pos":
-            target = "windows" if platform == "windows" else "linux"
+            target = "windows"
             cli = shutil.which("flet")
             if not cli:
                 raise RuntimeError("Flet CLI no instalado")
@@ -117,15 +99,12 @@ def build(role, output, platform):
             run(cli, "build", target, "--org", "com.facundohernandez.kiosmico.standalone", "--module-name", "main", "--yes", "--no-rich-output", cwd=stage)
             source = stage / "build" / target
             zip_tree(source, output / f"Kiosmico-{platform}-portable.zip")
-            if platform == "windows":
-                windows_setup(role, source, output)
-            else:
-                linux_setup(role, source, output)
+            windows_setup(role, source, output)
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("role", choices=["pos"])
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--platform", required=True, choices=["windows", "linux"])
+    parser.add_argument("--platform", required=True, choices=["windows"])
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)

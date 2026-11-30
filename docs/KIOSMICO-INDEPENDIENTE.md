@@ -1,3 +1,7 @@
 # Kiosmico independiente
 
 La rama main es exclusivamente escritorio, SQLite local y una PC. Los datos se guardan en KiosmicoStandalone dentro de LocalAppData (Windows) o XDG_DATA_HOME / ~/.local/share (Linux). No se usa DB_PATH de IntraShop. La activación o demo precede al asistente inicial obligatorio (negocio, administrador, facturación, Mercado Pago opcional y directorios). Comprar licencia abre el checkout del portfolio. Los pagos Mercado Pago requieren Internet; la operatoria SQLite no depende de POS Server. Los backups previos se restauran explícitamente; no se copian datos de IntraShop automáticamente. La distribución exclusiva para Windows usa un staging de código y recursos y genera instaladores sin bases de datos ni estado de licencia. No publicar una versión estable hasta probar el instalador y una venta real. El historial anterior de Git todavía contiene archivos locales; revisar y rotar secretos históricos si los hubiera, antes de cualquier publicación pública.
+
+## Distribución Windows
+
+GitHub Actions ejecuta las pruebas y compila únicamente Windows x64. El artefacto kiosmico-windows-x64 contiene Kiosmico-windows-setup.exe, Kiosmico-windows-portable.zip y SHA256SUMS.txt. Las ejecuciones anteriores de main se cancelan cuando llega un nuevo commit del workflow. No se publica automáticamente una release. Los instaladores no incluyen firma Authenticode. Descargar desde Actions tras una ejecución exitosa.

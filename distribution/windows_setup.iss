@@ -10,17 +10,13 @@
 #ifndef AppExe
   #error AppExe is required
 #endif
-#if Role == "pos"
-  #define AppTitle "Kiosmico independiente"
-  #define AppFolder "POS"
-  #define SetupName "Kiosmico-windows-setup"
-  #define AppGuid "com.facundohernandez.kiosmico.standalone"
-#else
-  #define AppTitle "KiosmicoStandalone Server"
-  #define AppFolder "Server"
-  #define SetupName "KiosmicoStandaloneServer-windows-setup"
-  #define AppGuid "com.facundohernandez.intrashop.server"
+#if Role != "pos"
+  #error Only Kiosmico standalone is supported
 #endif
+#define AppTitle "Kiosmico"
+#define AppFolder "POS"
+#define SetupName "Kiosmico-windows-setup"
+#define AppGuid "com.facundohernandez.kiosmico.standalone"
 
 [Setup]
 AppId={#AppGuid}

@@ -1,55 +1,44 @@
-name: Kiosmico standalone distribution
+name: Kiosmico - Windows distribution
 on:
   workflow_dispatch:
   push:
     branches: [main]
-  # No automatic release to production.
 permissions:
   contents: read
+concurrency:
+  group: kiosmico-windows-${{ github.ref }}
+  cancel-in-progress: true
 env:
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
 jobs:
-  python-apps:
-    needs: regression
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-24.04]
-        role: [pos]
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Linux desktop dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y python3-tk libgtk-3-dev libsecret-1-dev libayatana-appindicator3-dev clang cmake ninja-build pkg-config libstdc++-12-dev
-      - name: Python dependencies
-        run: python -m pip install -r requirements.txt pyinstaller flet-cli==1.0.4 flet-desktop==1.0.4
-      - name: Resolve Flutter version from installed Flet
-        if: matrix.role == 'pos'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pytest flet-cli==1.0.4 flet-desktop==1.0.4
+      - name: Check syntax and run standalone regression tests
+        run: |
+          python -m compileall -q main.py config.py database_manager.py componente_primer_uso.py componente_licencia.py core utils services
+          python -m pytest -q tests/test_standalone.py tests/test_licencia_demo.py
+      - name: Resolve Flutter from Flet
         id: flet-sdk
         shell: bash
         run: |
           version=$(python -c "from flet.version import flutter_version; print(flutter_version)")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Flutter matching Flet
-        if: matrix.role == 'pos'
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: ${{ steps.flet-sdk.outputs.version }}
-      - name: Verify SDK
-        if: matrix.role == 'pos'
-        run: flutter --version
+      - run: flutter --version
       - name: Install Inno Setup
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
@@ -59,23 +48,20 @@ jobs:
           }
           if (!(Test-Path $iscc)) { throw "Inno Setup no disponible" }
       - name: Package Windows
-        if: runner.os == 'Windows'
-        run: python distribution/build_suite.py ${{ matrix.role }} --platform windows --output artifacts
-      - name: Package Linux
-        if: runner.os == 'Linux'
-        run: python distribution/build_suite.py ${{ matrix.role }} --platform linux --output artifacts
+        run: python distribution/build_suite.py pos --platform windows --output artifacts
+      - name: Verify artifacts and write checksums
+        shell: pwsh
+        run: |
+          $names = @("Kiosmico-windows-setup.exe", "Kiosmico-windows-portable.zip")
+          $checksums = foreach ($name in $names) {
+            $path = Join-Path "artifacts" $name
+            if (!(Test-Path $path -PathType Leaf) -or (Get-Item $path).Length -le 0) { throw "Falta artefacto $name" }
+            "$((Get-FileHash $path -Algorithm SHA256).Hash.ToLower())  $name"
+          }
+          $checksums | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: kiosmico-${{ matrix.role }}-${{ matrix.os }}
+          name: kiosmico-windows-x64
           path: artifacts/*
           if-no-files-found: error
-  regression:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python -m pip install pytest -r requirements.txt
-      - run: python -m compileall -q main.py config.py database_manager.py componente_primer_uso.py componente_licencia.py core utils services
-      - run: python -m pytest -q tests/test_standalone.py tests/test_licencia_demo.py
+          retention-days: 30
