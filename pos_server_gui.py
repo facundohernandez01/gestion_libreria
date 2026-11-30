@@ -286,9 +286,12 @@ class ServerConsole:
             messagebox.showinfo("Conexión segura", "Ya existe HTTPS configurado. No se reemplazará la CA ni el proxy existente.", parent=self.root)
             return
         ip = ip_lan()
+        # Prefer the non-privileged port for Linux, never elevate the GUI.
+        port = 443 if os.name == "nt" else 8443
+        from services.native_https import tls_url
         if not messagebox.askyesno("Preparar conexión segura",
-            f"Se generará un certificado privado para https://{ip}. Se reiniciará el servicio. "
-            "El puerto 443 debe estar disponible; Linux puede requerir permisos de enlace. "
+            f"Se generará un certificado privado para {tls_url(ip, port)}. Se reiniciará el servicio. "
+            f"El puerto {port} debe estar disponible en la red local. "
             "Realizá esta operación fuera del horario de cobros. ¿Continuar?", parent=self.root):
             return
         self.notice.set("Preparando conexión segura…")
@@ -296,11 +299,11 @@ class ServerConsole:
             try:
                 # Probe the real address before changing the running service.
                 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-                    probe.bind((ip, 443))
-                profile = prepare(ip)
+                    probe.bind((ip, port))
+                profile = prepare(ip, port=port)
                 server_manager.detener()
                 activate(profile)
-                server_manager.iniciar(host=ip, port=443)
+                server_manager.iniciar(host=ip, port=port)
                 ctx=ssl.create_default_context(cafile=profile["ca"])
                 result=httpx.get(profile["url"]+"/health",verify=ctx,trust_env=False,timeout=5)
                 if result.status_code != 200 or result.json().get("service") != "pos-lan":

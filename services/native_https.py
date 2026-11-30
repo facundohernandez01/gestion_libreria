@@ -31,7 +31,18 @@ def atomic_write(path, data):
     finally:
         Path(tmp).unlink(missing_ok=True)
 
-def prepare(ip, *, root=ROOT):
+def tls_port(value):
+    if type(value) is not int or value not in (443, 8443):
+        raise ValueError("Puerto HTTPS no admitido.")
+    return value
+
+
+def tls_url(ip, port):
+    return f"https://{ip}" + (f":{port}" if port != 443 else "")
+
+
+def prepare(ip, *, root=ROOT, port=443):
+    port = tls_port(port)
     ip = private_ip(ip)
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -73,16 +84,18 @@ def prepare(ip, *, root=ROOT):
     atomic_write(cert_path,leaf.public_bytes(serialization.Encoding.PEM))
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert_path,key_path)
-    return {"ip":str(ip),"url":f"https://{ip}","ca":str(ca_path),"cert":str(cert_path),"key":str(key_path)}
+    return {"ip":str(ip),"port":port,"url":tls_url(ip, port),"ca":str(ca_path),"cert":str(cert_path),"key":str(key_path)}
 
 def activate(profile, *, path=PROFILE):
-    atomic_write(Path(path),json.dumps({"ip":profile["ip"]}).encode())
+    atomic_write(Path(path),json.dumps({"ip":profile["ip"],"port":tls_port(profile.get("port",443))}).encode())
 
 def load(*, path=PROFILE):
     path=Path(path)
     if not path.exists():
         return None
-    ip=private_ip(json.loads(path.read_text())["ip"])
+    data=json.loads(path.read_text())
+    ip=private_ip(data["ip"])
+    port=tls_port(data.get("port",443))
     root=path.parent
     cert,key,ca=root/"server.crt",root/"server.key",root/"root.crt"
     if not all(p.is_file() for p in (cert,key,ca)):

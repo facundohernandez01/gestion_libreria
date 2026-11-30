@@ -21,12 +21,18 @@ pub struct VerifiedKit {
 }
 
 fn private_url(value: &str) -> Result<String, String> {
-    let ip = value.strip_prefix("https://").ok_or("Se requiere HTTPS")?
-        .parse::<Ipv4Addr>().map_err(|_| "Se requiere una IPv4 LAN")?;
+    let host = value.strip_prefix("https://").ok_or("Se requiere HTTPS")?;
+    let (host, port) = match host.split_once(':') {
+        Some((host, "443")) => (host, 443),
+        Some((host, "8443")) => (host, 8443),
+        Some(_) => return Err("Puerto HTTPS no admitido".into()),
+        None => (host, 443),
+    };
+    let ip = host.parse::<Ipv4Addr>().map_err(|_| "Se requiere una IPv4 LAN")?;
     if !ip.is_private() {
         return Err("La dirección no pertenece a una red privada".into());
     }
-    Ok(format!("https://{ip}"))
+    Ok(if port == 443 { format!("https://{ip}") } else { format!("https://{ip}:{port}") })
 }
 
 fn read_entry<R: Read + std::io::Seek>(
@@ -119,6 +125,7 @@ mod tests {
     #[test]
     fn only_private_https_ip() {
         assert_eq!(private_url("https://192.168.1.5").unwrap(), "https://192.168.1.5");
+        assert_eq!(private_url("https://192.168.1.5:8443").unwrap(), "https://192.168.1.5:8443");
         for url in ["http://192.168.1.5", "https://8.8.8.8", "https://127.0.0.1",
                     "https://192.168.1.5/path", "https://user@192.168.1.5", "https://10.0.0.1:8000"] {
             assert!(private_url(url).is_err(), "{url}");
@@ -182,7 +189,10 @@ fn image_path_is_restricted() {
 // Discovery uses the confirmed CA only, never sends a session or pairing code.
 pub async fn discover_verified(kit: &VerifiedKit) -> Result<Vec<String>, String> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|_| "Red LAN no disponible")?;
-    socket.connect(format!("{}:443", kit.servidor.trim_start_matches("https://")))
+    let host = kit.servidor.trim_start_matches("https://");
+    let port = if host.ends_with(":8443") { 8443 } else { 443 };
+    let address = host.split(':').next().ok_or("Dirección inválida")?;
+    socket.connect(format!("{address}:{port}"))
         .map_err(|_| "No se encontró una interfaz LAN")?;
     let local = socket.local_addr().map_err(|_| "Interfaz LAN no disponible")?;
     let std::net::IpAddr::V4(ip) = local.ip() else { return Err("Se requiere IPv4 LAN".into()); };
@@ -194,7 +204,7 @@ pub async fn discover_verified(kit: &VerifiedKit) -> Result<Vec<String>, String>
         let mut tasks = Vec::new();
         for host in start..(start+24).min(255) {
             let mut candidate = kit.clone();
-            candidate.servidor = format!("https://{a}.{b}.{c}.{host}");
+            candidate.servidor = if port == 443 { format!("https://{a}.{b}.{c}.{host}") } else { format!("https://{a}.{b}.{c}.{host}:{port}") };
             tasks.push(tauri::async_runtime::spawn(async move {
                 match tokio::time::timeout(Duration::from_millis(1000), verify_server(&candidate)).await {
                     Ok(Ok(())) => Some(candidate.servidor),

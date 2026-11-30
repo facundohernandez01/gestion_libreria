@@ -92,3 +92,13 @@ def test_native_ca_preserved_and_leaf_valid(tmp_path):
     context.load_cert_chain(second["cert"],second["key"])
     with pytest.raises(ValueError):
         prepare("8.8.8.8",root=tmp_path)
+
+
+def test_native_unprivileged_port_persists(tmp_path):
+    from services.native_https import prepare, activate, load
+    profile = prepare("192.168.1.42", root=tmp_path, port=8443)
+    activate(profile, path=tmp_path/"profile.json")
+    assert load(path=tmp_path/"profile.json")["url"] == "https://192.168.1.42:8443"
+    assert load(path=tmp_path/"profile.json")["port"] == 8443
+    with pytest.raises(ValueError):
+        prepare("192.168.1.42", root=tmp_path, port=8000)

@@ -37,3 +37,7 @@ El wizard permite importar directamente el ZIP `intrashop-suite` mediante **Ayud
 ## Instaladores asistidos Windows
 
 El mismo workflow genera `Kiosmico-windows-setup.exe` e `IntraShopServer-windows-setup.exe` mediante Inno Setup 6, además de los ZIP portables. Los instaladores se ejecutan como usuario normal y crean accesos directos. Cada perfil usa una carpeta propia bajo LocalAppData. No incluyen ni borran bases de datos o certificados existentes; no migran automáticamente una instalación portable anterior. No hay publicación de release ni firma Authenticode todavía. El paquete integral exige ambos instaladores Windows.
+
+## HTTPS sin privilegios elevados
+
+Las nuevas instalaciones nativas Linux usan HTTPS en 8443, sin root, sudo, setcap ni cambios globales del kernel. Windows conserva 443. El puerto se registra en el perfil y en el kit, y los clientes POS y Tauri lo aceptan y conservan. Los perfiles anteriores sin puerto mantienen 443. El firewall del equipo puede requerir autorización de entrada específica para la LAN.

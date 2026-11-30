@@ -44,7 +44,7 @@ def validar_url_servidor(url: str) -> str:
         parsed.scheme != "https" or not parsed.hostname
         or parsed.username is not None or parsed.password is not None
         or parsed.path not in ("", "/")
-        or parsed.query or parsed.fragment or parsed.port not in (None, 443)
+        or parsed.query or parsed.fragment or parsed.port not in (None, 443, 8443)
     ):
         raise ValueError("El kit requiere una URL HTTPS de IP LAN, sin claves ni rutas.")
     try:
@@ -54,7 +54,7 @@ def validar_url_servidor(url: str) -> str:
     if (not isinstance(addr, ipaddress.IPv4Address) or not addr.is_private
             or addr.is_loopback or addr.is_link_local or addr.is_unspecified):
         raise ValueError("El equipo servidor debe tener una IPv4 privada válida.")
-    return f"https://{addr}"
+    return f"https://{addr}" + (":8443" if parsed.port == 8443 else "")
 
 
 def datos_ca(archivo: Path = CA_EXPORTED) -> tuple[bytes, str]:

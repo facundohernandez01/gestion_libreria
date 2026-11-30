@@ -22,7 +22,8 @@ def perfil_nativo():
 
 
 def puerto_backend(port):
-    return 443 if perfil_nativo() else port
+    native = perfil_nativo()
+    return native["port"] if native else port
 
 
 def habilitado() -> bool:

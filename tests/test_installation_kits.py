@@ -229,3 +229,8 @@ def test_importar_suite_verifica_integridad_y_conserva_anterior(tmp_path):
     with pytest.raises(ValueError, match="SHA-256"):
         importar_suite(artifact, output)
     assert len(list(output.glob("*.zip"))) == 6
+
+
+def test_kit_native_https_unprivileged_port(tmp_path, ca_publica):
+    from services.installation_kits import validar_url_servidor
+    assert validar_url_servidor("https://192.168.1.42:8443") == "https://192.168.1.42:8443"
