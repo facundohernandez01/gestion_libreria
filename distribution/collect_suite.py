@@ -10,6 +10,7 @@ def collect(source, destination):
     records = []
     required = {(role, os) for role in ("pos", "servidor", "totem") for os in ("windows", "linux")}
     seen = set()
+    windows_setups = set()
     for group in source.iterdir():
         if not group.is_dir() or not group.name.startswith("suite-"):
             continue
@@ -26,7 +27,9 @@ def collect(source, destination):
                 name = "IntraShop-" + os_name + "-" + path.name
             else:
                 prefix = "Kiosmico-" if role == "pos" else "IntraShopServer-"
-                if not path.name.startswith(prefix) or path.suffix != ".zip":
+                if path.name == prefix + "windows-setup.exe" and os_name == "windows":
+                    windows_setups.add(role)
+                elif path.name != prefix + os_name + "-portable.zip":
                     continue
                 name = path.name
             target = destination / name
@@ -39,6 +42,8 @@ def collect(source, destination):
             seen.add((role, os_name))
     if seen != required:
         raise RuntimeError(f"Missing builds: {sorted(required-seen)}")
+    if windows_setups != {"pos", "servidor"}:
+        raise RuntimeError("Missing assisted Windows setup: " + str({"pos", "servidor"} - windows_setups))
     (destination / "manifest.json").write_text(json.dumps({"schema":"intrashop-suite/v1","artifacts":records}, indent=2), encoding="utf-8")
 
 if __name__ == "__main__":

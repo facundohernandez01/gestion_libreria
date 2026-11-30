@@ -33,3 +33,7 @@ Arquitectura y faltantes: [Distribución unificada](../docs/distribucion-unifica
 Ejecutar **IntraShop Suite distribution** desde GitHub Actions. Genera POS y POS Server portables (ZIP) y tótem Tauri (instaladores) para Windows y Linux. El artefacto final `intrashop-suite` conserva la carpeta `distribution/builds/` que reconoce el wizard. Descargar y extraer en una instalación de confianza; no mezclar archivos de diferentes versiones. El manifiesto SHA-256 registra integridad, no sustituye una firma digital. El workflow falla si falta cualquiera de los seis builds. No publica una release ni incluye bases de datos de comercios.
 
 El wizard permite importar directamente el ZIP `intrashop-suite` mediante **Ayuda de conexión → Importar paquete de compilaciones**. Verifica cada archivo y exige los seis perfiles/plataformas antes de sustituir el conjunto local. No ejecuta automáticamente los binarios.
+
+## Instaladores asistidos Windows
+
+El mismo workflow genera `Kiosmico-windows-setup.exe` e `IntraShopServer-windows-setup.exe` mediante Inno Setup 6, además de los ZIP portables. Los instaladores se ejecutan como usuario normal y crean accesos directos. Cada perfil usa una carpeta propia bajo LocalAppData. No incluyen ni borran bases de datos o certificados existentes; no migran automáticamente una instalación portable anterior. No hay publicación de release ni firma Authenticode todavía. El paquete integral exige ambos instaladores Windows.

@@ -57,6 +57,16 @@ jobs:
         if: matrix.role == 'servidor'
         working-directory: intrashop
         run: npm install && npm run build
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path $iscc)) { throw "Inno Setup no disponible" }
       - name: Package Windows
         if: runner.os == 'Windows'
         run: python distribution/build_suite.py ${{ matrix.role }} --platform windows --output artifacts

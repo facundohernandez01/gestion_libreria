@@ -59,6 +59,26 @@ def zip_tree(source, destination):
         for path in files:
             out.write(path, path.relative_to(source))
 
+def windows_setup(role, source, output):
+    """Use the exact same checked build tree as the portable artifact."""
+    iscc = shutil.which("ISCC.exe")
+    if not iscc:
+        for folder in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+            if folder:
+                candidate = Path(folder) / "Inno Setup 6" / "ISCC.exe"
+                if candidate.is_file():
+                    iscc = str(candidate)
+                    break
+    if not iscc:
+        raise RuntimeError("Inno Setup 6 no instalado")
+    expected = "kiosmico.exe" if role == "pos" else "intrashopserver.exe"
+    executables = [p for p in source.iterdir() if p.is_file() and p.name.lower() == expected]
+    if len(executables) != 1:
+        raise RuntimeError(f"No se encontró el ejecutable principal: {expected}")
+    run(iscc, f"/DBuildDir={source.resolve()}", f"/DOutputDir={output.resolve()}",
+        f"/DRole={role}", f"/DAppExe={executables[0].name}",
+        str(ROOT / "distribution" / "windows_setup.iss"), cwd=ROOT)
+
 def build(role, output, platform):
     with tempfile.TemporaryDirectory(prefix="intrashop-build-") as tmp:
         stage = Path(tmp)
@@ -77,7 +97,10 @@ def build(role, output, platform):
                 '[tool.flet]\norg = "com.facundohernandez"\nproduct = "Kiosmico"\n'
                 '[tool.flet.app]\npath = "."\n', encoding="utf-8")
             run(cli, "build", target, "--org", "com.facundohernandez", "--module-name", "main", "--yes", "--no-rich-output", cwd=stage)
-            zip_tree(stage / "build" / target, output / f"Kiosmico-{platform}-portable.zip")
+            source = stage / "build" / target
+            zip_tree(source, output / f"Kiosmico-{platform}-portable.zip")
+            if platform == "windows":
+                windows_setup(role, source, output)
         else:
             storefront = ROOT / "intrashop" / "dist"
             if not (storefront / "index.html").is_file():
@@ -97,7 +120,10 @@ def build(role, output, platform):
             for source, dest in data:
                 args += ["--add-data", f"{source}{os.pathsep}{dest}"]
             run(*args, "pos_server.py", cwd=stage)
-            zip_tree(stage / "dist" / "IntraShopServer", output / f"IntraShopServer-{platform}-portable.zip")
+            source = stage / "dist" / "IntraShopServer"
+            zip_tree(source, output / f"IntraShopServer-{platform}-portable.zip")
+            if platform == "windows":
+                windows_setup(role, source, output)
 
 def main():
     parser = argparse.ArgumentParser()
