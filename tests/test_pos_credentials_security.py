@@ -239,3 +239,18 @@ def test_productos_tienda_respetan_politica_individual(tmp_path, monkeypatch):
     with pytest.raises(Exception) as err:
         tienda._auth(key)
     assert err.value.status_code == 401
+
+
+def test_server_no_reutiliza_clave_de_cliente(tmp_path, monkeypatch):
+    from pathlib import Path
+    from core import settings as config
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("API_KEY", raising=False)
+    client = "clave-compartida-de-otro-comercio-" + "x"*32
+    config.guardar_clave_lan_local(client)
+    monkeypatch.setenv("POS_API_ONLY", "0")
+    assert config._default_secure_api_key(str(tmp_path / "server.db")) == client
+    monkeypatch.setenv("POS_API_ONLY", "1")
+    server = config._default_secure_api_key(str(tmp_path / "server.db"))
+    assert server != client
+    assert config._default_secure_api_key(str(tmp_path / "server.db")) == server

@@ -69,7 +69,7 @@ def _default_secure_api_key(db_path: str) -> str:
     client_key_file = Path.home() / ".config" / "intrashop" / "client_api_key"
     try:
         client_key = client_key_file.read_text(encoding="utf-8").strip()
-        if len(client_key) >= 32 and not client_key.startswith("posd_"):
+        if os.getenv("POS_API_ONLY") != "1" and len(client_key) >= 32 and not client_key.startswith("posd_"):
             return client_key
     except FileNotFoundError:
         pass

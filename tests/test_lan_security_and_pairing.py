@@ -200,7 +200,7 @@ def test_codigo_no_desplaza_otro_totem(db):
 def test_reconexion_tls_conserva_identidad_y_qr(db):
     with db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"))
+        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"), issued_tls=True)
         conn.execute(
             "INSERT INTO intrashop_mp_bindings(terminal_id,terminal_type,pos_external_id,store_external_id,qr_url,nombre) "
             "VALUES(?,?,?,?,?,?)", (tid, "totem", "POS-TEST", "STORE-TEST", "https://example.com/qr", "Prueba")
@@ -217,7 +217,7 @@ def test_reconexion_tls_conserva_identidad_y_qr(db):
 def test_reconexion_no_desplaza_otro_puesto_ni_revive_sesion(db):
     with db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"))
+        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"), issued_tls=True)
         vincular_ip(conn, "totem-002", "192.168.33.82")
         assert auth.recuperar_direccion(conn, "192.168.33.82", token) is None
         assert auth.autorizado(conn, "192.168.33.81", tid, token)
@@ -236,7 +236,7 @@ def test_identidad_recupera_solo_con_tls_configurado(db, monkeypatch, scheme, en
     monkeypatch.setenv("INTRASHOP_ENFORCE_HTTPS", enforce)
     with db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"))
+        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"), issued_tls=True)
         conn.commit()
     request = types.SimpleNamespace(
         client=types.SimpleNamespace(host="192.168.33.83"),
@@ -248,3 +248,16 @@ def test_identidad_recupera_solo_con_tls_configurado(db, monkeypatch, scheme, en
     with db() as conn:
         address = conn.execute("SELECT ip_vinculada FROM intrashop_totems WHERE id=?", (tid,)).fetchone()[0]
         assert address == ("192.168.33.83" if expected else "192.168.33.81")
+
+
+def test_sesion_http_no_se_promueve_a_https(db):
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        tid, token = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, "totem-001"))
+        assert auth.autorizado(conn, "192.168.33.81", tid, token)
+        assert not auth.autorizado(conn, "192.168.33.81", tid, token, require_tls=True)
+        assert auth.recuperar_direccion(conn, "192.168.33.82", token) is None
+        tid, secure = auth.canjear_codigo(conn, "192.168.33.81", auth.generar_codigo(conn, tid), issued_tls=True)
+        assert auth.autorizado(conn, "192.168.33.81", tid, secure, require_tls=True)
+        assert not auth.autorizado(conn, "192.168.33.81", tid, token)
+        assert auth.recuperar_direccion(conn, "192.168.33.82", secure) == tid

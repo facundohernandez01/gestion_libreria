@@ -3,6 +3,9 @@ import argparse
 import logging
 import os
 
+if __name__ == "__main__":
+    os.environ["POS_API_ONLY"] = "1"
+
 from core.settings import settings
 from services.lan_https import host_backend, opciones_uvicorn, puerto_backend
 

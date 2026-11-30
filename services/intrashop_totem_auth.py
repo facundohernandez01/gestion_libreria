@@ -34,8 +34,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         token_hash TEXT PRIMARY KEY,
         totem_id TEXT NOT NULL,
         ip TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        issued_tls INTEGER NOT NULL DEFAULT 0
     )""")
+    if "issued_tls" not in {r[1] for r in conn.execute("PRAGMA table_info(intrashop_totem_sessions)")}:
+        try:
+            conn.execute("ALTER TABLE intrashop_totem_sessions ADD COLUMN issued_tls INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc).lower():
+                raise
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_totem_sessions_totem "
         "ON intrashop_totem_sessions(totem_id)"
@@ -65,7 +72,7 @@ def generar_codigo(conn: sqlite3.Connection, totem_id: str) -> str:
     return code[:5] + "-" + code[5:]
 
 
-def canjear_codigo(conn: sqlite3.Connection, ip: str, codigo: str) -> tuple[str, str]:
+def canjear_codigo(conn: sqlite3.Connection, ip: str, codigo: str, *, issued_tls: bool = False) -> tuple[str, str]:
     """Llamar con BEGIN IMMEDIATE. Vincular por código, sin desplazar puestos."""
     from services.intrashop_totem_registry import resolve_ip, vincular_ip
 
@@ -100,19 +107,19 @@ def canjear_codigo(conn: sqlite3.Connection, ip: str, codigo: str) -> tuple[str,
     # Emparejar de nuevo revoca sesiones anteriores de este puesto.
     conn.execute("DELETE FROM intrashop_totem_sessions WHERE totem_id=?", (totem["id"],))
     conn.execute(
-        """INSERT INTO intrashop_totem_sessions(token_hash,totem_id,ip,expires_at)
-           VALUES(?,?,?,?)""",
-        (_digest(session), totem["id"], ip, int(time.time()) + SESSION_TTL),
+        """INSERT INTO intrashop_totem_sessions(token_hash,totem_id,ip,expires_at,issued_tls)
+           VALUES(?,?,?,?,?)""",
+        (_digest(session), totem["id"], ip, int(time.time()) + SESSION_TTL, int(issued_tls)),
     )
     return totem["id"], session
 
 
-def autorizado(conn: sqlite3.Connection, ip: str, totem_id: str, cookie: str | None) -> bool:
+def autorizado(conn: sqlite3.Connection, ip: str, totem_id: str, cookie: str | None, *, require_tls: bool = False) -> bool:
     if not cookie or len(cookie) > 200:
         return False
     ensure_schema(conn)
     row = conn.execute(
-        """SELECT s.totem_id,s.ip,s.expires_at FROM intrashop_totem_sessions s
+        """SELECT s.totem_id,s.ip,s.expires_at,s.issued_tls FROM intrashop_totem_sessions s
            JOIN intrashop_totems t ON t.id=s.totem_id
            WHERE s.token_hash=? AND t.retirado=0 AND t.ip_vinculada=s.ip""", (_digest(cookie),),
     ).fetchone()
@@ -120,6 +127,7 @@ def autorizado(conn: sqlite3.Connection, ip: str, totem_id: str, cookie: str | N
         row and hmac.compare_digest(row["totem_id"], totem_id)
         and hmac.compare_digest(row["ip"], ip)
         and row["expires_at"] > int(time.time())
+        and (not require_tls or bool(row["issued_tls"]))
     )
 
 
@@ -139,7 +147,7 @@ def recuperar_direccion(conn: sqlite3.Connection, ip: str, cookie: str | None) -
         """SELECT s.totem_id,s.ip FROM intrashop_totem_sessions s
            JOIN intrashop_totems t ON t.id=s.totem_id
            WHERE s.token_hash=? AND s.expires_at>? AND t.retirado=0
-             AND t.ip_vinculada=s.ip""",
+             AND t.ip_vinculada=s.ip AND s.issued_tls=1""",
         (_digest(cookie), int(time.time())),
     ).fetchone()
     if not row:

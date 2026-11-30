@@ -1466,7 +1466,7 @@ def emparejar_dispositivo(body: PairDeviceIn, request: Request, response: Respon
         from intrashop_entregas import ensure_schema
         ensure_schema(conn)
         try:
-            totem_id, token = auth.canjear_codigo(conn, ip, body.codigo)
+            totem_id, token = auth.canjear_codigo(conn, ip, body.codigo, issued_tls=request.url.scheme == "https")
         except ValueError as exc:
             with _pair_lock:
                 _pair_failures[ip] = (fails + 1, ts)
@@ -1499,7 +1499,7 @@ def _exigir_checkout_owner(checkout_id: str, request: Request) -> None:
             raise HTTPException(404, "Pedido inexistente")
         device = resolve_ip(conn, ip)
         if (not device or device["id"] != row["totem_id"] or
-                not auth.autorizado(conn, ip, device["id"], request.cookies.get(auth.COOKIE))):
+                not auth.autorizado(conn, ip, device["id"], request.cookies.get(auth.COOKIE), require_tls=request.url.scheme == "https")):
             raise HTTPException(403, "Dispositivo no autorizado para este pedido.")
 
 
@@ -1538,6 +1538,7 @@ def identidad_totem(request: Request):
         ).fetchone()
         authorized = auth.autorizado(
             conn, ip, row["id"], getattr(request, "cookies", {}).get(auth.COOKIE),
+            require_tls=habilitado(),
         )
         if authorized:
             conn.execute(
@@ -1705,7 +1706,7 @@ def iniciar_checkout(body: CheckoutIn, request: Request = None):
         from services import intrashop_totem_auth as auth
         auth.exigir_https(request)
         with _connect() as conn:
-            if not auth.autorizado(conn, ip, body.totem_id, request.cookies.get(auth.COOKIE)):
+            if not auth.autorizado(conn, ip, body.totem_id, request.cookies.get(auth.COOKIE), require_tls=request.url.scheme == "https"):
                 raise HTTPException(403, "Vinculá este navegador con un código temporal de POS Server.")
     cart, total = _load_cart(body.items)
     if not settings.mp_activo:
