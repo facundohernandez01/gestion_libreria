@@ -76,6 +76,36 @@ def login(body: LoginRequest, x_terminal_id: str = Header(default=""),
             "es_admin": bool(usuario.get("es_admin")), "rol": usuario.get("rol", "OPERADOR")}
 
 
+def require_pos_operation(authorization, api_key, terminal_id, permissions):
+    """Check current role and bind the operator session to the individual key."""
+    from services.pos_device_credentials import digest, ensure_schema
+    if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Iniciá sesión como operador POS.")
+    if not isinstance(api_key, str) or not api_key.startswith("posd_"):
+        raise HTTPException(401, "Vinculá esta caja.")
+    with _lock:
+        session = _sessions.get(authorization[7:])
+    if (not session or session[1] <= time.time() or len(session) < 5
+            or not session[4] or not terminal_id or session[3] != terminal_id
+            or not secrets.compare_digest(session[4], digest(api_key))):
+        raise HTTPException(401, "Sesión vencida o ajena a esta caja.")
+    with DatabaseManager()._connect() as conn:
+        ensure_schema(conn)
+        device = conn.execute(
+            "SELECT token_hash,revoked FROM pos_device_credentials WHERE terminal_id=?",
+            (terminal_id,)).fetchone()
+        row = conn.execute("""SELECT u.activo,r.es_admin,r.permisos FROM usuarios u
+            LEFT JOIN roles r ON r.id=u.rol_id WHERE u.usuario=? COLLATE NOCASE""",
+            (session[0],)).fetchone()
+    if not device or device[1] or not secrets.compare_digest(device[0], session[4]):
+        raise HTTPException(401, "Credencial de caja revocada.")
+    if not row or not row["activo"]:
+        raise HTTPException(403, "Usuario inactivo o inexistente.")
+    if not any(tiene(normalizar(row["permisos"]), p, bool(row["es_admin"])) for p in permissions):
+        raise HTTPException(403, "El rol no permite esta operación.")
+    return session[0]
+
+
 def require_delivery(authorization: str | None = Header(default=None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Iniciá sesión como operador POS")

@@ -457,6 +457,9 @@ class LibreriaApp:
         self.iniciar()
 
     def cerrar_sesion(self):
+        cerrar_remota = getattr(self.db, "cerrar_sesion_operador", None)
+        if cerrar_remota:
+            cerrar_remota()
         if self._token_sesion:
             from utils import sesion_recordada as sr
 

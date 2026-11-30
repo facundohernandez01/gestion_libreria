@@ -254,3 +254,42 @@ def test_server_no_reutiliza_clave_de_cliente(tmp_path, monkeypatch):
     server = config._default_secure_api_key(str(tmp_path / "server.db"))
     assert server != client
     assert config._default_secure_api_key(str(tmp_path / "server.db")) == server
+
+
+def test_operaciones_pos_requieren_rol_y_sesion_de_la_misma_caja(tmp_path, monkeypatch):
+    import pos_auth
+    from services import pos_device_credentials as devices
+    from services.pos_operation_policy import permisos_operacion
+    from types import SimpleNamespace
+    db = DatabaseManager(str(tmp_path / "operation-auth.db"))
+    monkeypatch.setattr(pos_auth,"DatabaseManager",lambda:db)
+    monkeypatch.setenv("INTRASHOP_ENFORCE_HTTPS","1")
+    admin = next(u for u in db.listar_usuarios() if u["es_admin"])
+    db.guardar_usuario({"id":admin["id"],"usuario":admin["usuario"],"nombre":"Admin",
+        "rol_id":admin["rol_id"],"activo":True,"clave":"TestSeguro123456789"})
+    tid = "caja-"+"a"*32
+    with db._connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        key=devices.canjear(conn,devices.emitir_codigo(conn,"Caja"),tid)
+        conn.commit()
+    req=SimpleNamespace(headers={"x-api-key":key},url=SimpleNamespace(scheme="https"),
+                        client=SimpleNamespace(host="192.168.1.23"))
+    token=pos_auth.login(pos_auth.LoginRequest(usuario=admin["usuario"],clave="TestSeguro123456789"),tid,req)["access_token"]
+    auth="Bearer "+token
+    permissions=permisos_operacion("POST","/ventas")
+    assert permissions==("VENTAS",)
+    with pytest.raises(Exception) as err:
+        pos_auth.require_pos_operation(None,key,tid,permissions)
+    assert err.value.status_code==401
+    assert pos_auth.require_pos_operation(auth,key,tid,permissions)==admin["usuario"]
+    with pytest.raises(Exception) as err:
+        pos_auth.require_pos_operation(auth,key,"caja-"+"b"*32,permissions)
+    assert err.value.status_code==401
+    with db._connect() as conn:
+        conn.execute("UPDATE roles SET es_admin=0, permisos='{}' WHERE id=?",(admin["rol_id"],))
+        conn.commit()
+    with pytest.raises(Exception) as err:
+        pos_auth.require_pos_operation(auth,key,tid,permissions)
+    assert err.value.status_code==403
+    assert permisos_operacion("POST","/tienda/checkout")==()
+    pos_auth.logout(auth)

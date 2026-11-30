@@ -125,6 +125,17 @@ async def exigir_transporte_seguro(request: Request, call_next):
             status_code=403,
             content={"detail": "Conexión insegura. Abrí la tienda por HTTPS."},
         )
+    from services.pos_operation_policy import permisos_operacion
+    permissions = permisos_operacion(request.method, request.url.path)
+    key = request.headers.get("x-api-key", "")
+    if permissions and key.startswith("posd_"):
+        from pos_auth import require_pos_operation
+        from starlette.concurrency import run_in_threadpool
+        try:
+            await run_in_threadpool(require_pos_operation, request.headers.get("authorization"),
+                key, request.headers.get("x-terminal-id", ""), permissions)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
     return await call_next(request)
 
 

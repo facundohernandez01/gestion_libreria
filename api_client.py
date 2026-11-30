@@ -19,14 +19,22 @@ class ApiClient:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key if api_key is not None else settings.api_key
         self._headers = {"X-API-Key": self.api_key}
+        self._operator_token = None
 
     def _tls_options(self):
         if self.api_key.startswith("posd_"):
             return opciones_pos(self.base_url, self.api_key)
         return opciones_http(self.base_url)
 
+    def _operation_headers(self):
+        from core.terminal_identity import terminal_id
+        headers = {**self._headers, "X-Terminal-Id": terminal_id()}
+        if self._operator_token:
+            headers["Authorization"] = "Bearer " + self._operator_token
+        return headers
+
     def _get(self, path, params=None):
-        r = httpx.get(self.base_url + path, params=params, headers=self._headers, timeout=15, **self._tls_options())
+        r = httpx.get(self.base_url + path, params=params, headers=self._operation_headers(), timeout=15, **self._tls_options())
         r.raise_for_status()
         return r.json()
 
@@ -72,7 +80,7 @@ class ApiClient:
         return result["ok"], result["error"]
 
     def _post(self, path, json=None, params=None):
-        r = httpx.post(self.base_url + path, json=json, params=params, headers=self._headers, timeout=15, **self._tls_options())
+        r = httpx.post(self.base_url + path, json=json, params=params, headers=self._operation_headers(), timeout=15, **self._tls_options())
         r.raise_for_status()
         return r.json()
 
@@ -102,7 +110,8 @@ class ApiClient:
         try:
             data = response.json()
             from adapters.entregas import set_session
-            set_session(data["access_token"])
+            self._operator_token = data["access_token"]
+            set_session(self._operator_token)
             return {"usuario": data["usuario"], "nombre": data["usuario"],
                     "rol": data.get("rol", "OPERADOR"),
                     "es_admin": data.get("es_admin", False),
@@ -111,6 +120,19 @@ class ApiClient:
             raise RuntimeError(
                 "POS Server devolvió una respuesta de sesión incompleta."
             ) from exc
+
+    def cerrar_sesion_operador(self):
+        from adapters.entregas import set_session
+        token = self._operator_token
+        self._operator_token = None
+        set_session(None)
+        if token:
+            try:
+                httpx.post(self.base_url + "/pos/auth/logout",
+                    headers={"Authorization": "Bearer " + token}, timeout=3,
+                    **self._tls_options())
+            except Exception:
+                pass
 
     def health(self) -> bool:
         try:
@@ -159,7 +181,7 @@ class ApiClient:
             self.base_url + f"/tienda/admin/productos/{int(producto_id)}",
             json={"disponible": disponible, "imagen_base64": imagen_base64,
                   "imagen_nombre": imagen_nombre, "imagen_url": imagen_url},
-            headers=self._headers, timeout=30, **self._tls_options(),
+            headers=self._operation_headers(), timeout=30, **self._tls_options(),
         )
         response.raise_for_status()
         return response.json()
