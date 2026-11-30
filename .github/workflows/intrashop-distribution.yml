@@ -12,6 +12,9 @@ on:
   # No automatic release to production.
 permissions:
   contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
 jobs:
   python-apps:
     strategy:
@@ -31,13 +34,25 @@ jobs:
       - name: Linux desktop dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y python3-tk libgtk-3-dev libsecret-1-dev libayatana-appindicator3-dev clang cmake ninja-build pkg-config libstdc++-12-dev
-      - name: Flutter
+      - name: Python dependencies
+        run: python -m pip install -r requirements.txt pyinstaller flet-cli==1.0.4 flet-desktop==1.0.4
+      - name: Resolve Flutter version from installed Flet
+        if: matrix.role == 'pos'
+        id: flet-sdk
+        shell: bash
+        run: |
+          version=$(python -c "from flet.version import flutter_version; print(flutter_version)")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Flutter matching Flet
         if: matrix.role == 'pos'
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Python dependencies
-        run: python -m pip install -r requirements.txt pyinstaller flet-cli==1.0.4 flet-desktop==1.0.4
+          flutter-version: ${{ steps.flet-sdk.outputs.version }}
+      - name: Verify SDK
+        if: matrix.role == 'pos'
+        run: flutter --version
       - name: Build Astro for POS Server
         if: matrix.role == 'servidor'
         working-directory: intrashop

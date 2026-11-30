@@ -71,10 +71,12 @@ def build(role, output, platform):
             # Flet 1.x accepts project metadata from pyproject.toml; avoid legacy flags.
             (stage / "pyproject.toml").write_text(
                 '[project]\nname = "kiosmico"\nversion = "0.1.0"\n'
-                'requires-python = ">=3.12"\n'
+                'requires-python = ">=3.12,<3.13"\n'
+                + "dependencies = " + json.dumps([line.split("#", 1)[0].strip() for line in (stage / "requirements.txt").read_text(encoding="utf-8").splitlines() if line.split("#", 1)[0].strip()]) + "\n"
+                +
                 '[tool.flet]\norg = "com.facundohernandez"\nproduct = "Kiosmico"\n'
                 '[tool.flet.app]\npath = "."\n', encoding="utf-8")
-            run(cli, "build", target, "--org", "com.facundohernandez", "--module-name", "main", cwd=stage)
+            run(cli, "build", target, "--org", "com.facundohernandez", "--module-name", "main", "--yes", "--no-rich-output", cwd=stage)
             zip_tree(stage / "build" / target, output / f"Kiosmico-{platform}-portable.zip")
         else:
             storefront = ROOT / "intrashop" / "dist"
