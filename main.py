@@ -185,6 +185,8 @@ class LibreriaApp:
             except Exception:
                 pass
         self.vista_actual = None
+        self._pantalla_licencia = False
+        self._monitor_licencia = None
         self.autenticado = False
         self.usuario = {}
         self.permisos = {}
@@ -199,6 +201,7 @@ class LibreriaApp:
 
         # Escape cierra el modal abierto (login, ajustes, venta, etc.)
         page.on_keyboard_event = self._on_keyboard
+        self._monitor_licencia = self.page.run_task(self._vigilar_licencia)
 
         if self.es_web:
             try:
@@ -261,6 +264,8 @@ class LibreriaApp:
 
     # ---------- teclado ----------
     def _on_keyboard(self, e):
+        if self._pantalla_licencia:
+            return
         key = (getattr(e, "key", "") or "").lower()
         if key == "escape":
             try:
@@ -278,6 +283,11 @@ class LibreriaApp:
 
     # ---------- permisos ----------
     def _puede(self, clave: str) -> bool:
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            if not self._hay_operacion_abierta() and not self._pantalla_licencia:
+                self.mostrar_activacion_licencia()
+            return False
         from core.permisos import tiene
 
         return tiene(self.permisos, clave, self.es_admin)
@@ -288,6 +298,22 @@ class LibreriaApp:
         snack(self.page, "No tenés permiso para esta sección", ok=False)
 
     # ---------- navegación ----------
+    def _hay_operacion_abierta(self):
+        dialogs = getattr(self.page, "_dialogs", None)
+        if dialogs is None:
+            return False
+        return any(getattr(d, "open", False) for d in getattr(dialogs, "controls", []))
+
+    async def _vigilar_licencia(self):
+        from utils.licencia import requiere_activacion
+        try:
+            while True:
+                await asyncio.sleep(30)
+                if requiere_activacion(operacion_abierta=self._hay_operacion_abierta(), pantalla_licencia=self._pantalla_licencia):
+                    self.mostrar_activacion_licencia()
+        finally:
+            self._monitor_licencia = None
+
     def iniciar(self):
         from utils import licencia as _lic
 
@@ -295,13 +321,18 @@ class LibreriaApp:
             self.mostrar_activacion_licencia()
             return
 
-        try:
-            primer_uso = bool(self.db.es_primer_uso())
-        except AttributeError:
-            primer_uso = False
-        if primer_uso:
-            self.mostrar_primer_uso()
-            return
+        # En modo cliente, es_primer_uso() requiere una sesión ADMIN del
+        # servidor. Nunca consultarlo antes del login: ApiClient rechaza
+        # correctamente el endpoint sin un Bearer token.
+        # En modo local se conserva el asistente previo al login.
+        if self.modo != "cliente":
+            try:
+                primer_uso = bool(self.db.es_primer_uso())
+            except AttributeError:
+                primer_uso = False
+            if primer_uso:
+                self.mostrar_primer_uso()
+                return
         if not self.autenticado:
             if self.es_web and not self._restauracion_intentada:
                 self._restauracion_intentada = True
@@ -312,6 +343,17 @@ class LibreriaApp:
                     pass
             self.mostrar_login()
             return
+
+        # En cliente, sólo un operador autenticado con rol administrador
+        # puede consultar/ejecutar el primer uso en la SQLite de POS Server.
+        # No hacer esa consulta para cajeros ni terminales de stock.
+        if self.modo == "cliente" and self.es_admin:
+            try:
+                if self.db.es_primer_uso():
+                    self.mostrar_primer_uso()
+                    return
+            except AttributeError:
+                pass
         if self.modo_web == "stock":
             self.mostrar_ingreso_stock()
             return
@@ -325,7 +367,8 @@ class LibreriaApp:
             self.caja_actual = 0
             self.mostrar_ventana_principal()
 
-    def _set_vista(self, vista):
+    def _set_vista(self, vista, *, licencia=False):
+        self._pantalla_licencia = licencia
         self.vista_actual = vista
         self.page.controls.clear()
         self.page.add(vista)
@@ -340,12 +383,16 @@ class LibreriaApp:
         from componente_licencia import LicenciaView
         self._set_vista(LicenciaView(
             db_manager=self.db, page=self.page,
-            on_activado=lambda: self.iniciar(), mensaje=mensaje))
+            on_activado=lambda: self.iniciar(), mensaje=mensaje, on_volver=self.iniciar), licencia=True)
 
     def mostrar_login(self):
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            self.mostrar_activacion_licencia()
+            return
         from componente_login import LoginView
         self._set_vista(LoginView(db_manager=self.db, on_login=self.on_login,
-                                  page=self.page))
+                                  page=self.page, on_licencia=self.mostrar_activacion_licencia))
 
     def _servicio_prefs(self):
         """Almacenamiento del navegador (localStorage) para recordar la sesión."""
@@ -410,6 +457,9 @@ class LibreriaApp:
         self.iniciar()
 
     def cerrar_sesion(self):
+        cerrar_remota = getattr(self.db, "cerrar_sesion_operador", None)
+        if cerrar_remota:
+            cerrar_remota()
         if self._token_sesion:
             from utils import sesion_recordada as sr
 
@@ -442,6 +492,10 @@ class LibreriaApp:
         self.mostrar_ventana_principal()
 
     def mostrar_ventana_principal(self):
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            self.mostrar_activacion_licencia()
+            return
         from componente_ventana_principal import VentanaPrincipal
         self._set_vista(VentanaPrincipal(
             page=self.page, db_manager=self.db, caja_id=self.caja_actual,
@@ -458,6 +512,7 @@ class LibreriaApp:
             on_roles_usuarios=self.mostrar_roles_usuarios,
             modo_cliente=self.modo_web in ("cliente", "stock"),
             usuario_actual=self.usuario.get("usuario") or "",
+            on_licencia=self.mostrar_activacion_licencia,
         ))
 
     def mostrar_nueva_venta(self, filter_mode="descripcion"):
@@ -558,10 +613,12 @@ class LibreriaApp:
             self.caja_actual = None
             self.mostrar_abrir_caja()
 
-        # CerrarCajaModal cierra solo; aquí primero cerramos el diálogo abierto
+        # show_dialog debe montar primero el AlertDialog; consultar la SQLite
+        # antes de mostrarlo causaba un overlay gris sin contenido en Flet 1.x.
         modal = CerrarCajaModal(db_manager=self.db, caja_id=self.caja_actual,
                                 on_caja_cerrada=on_cerrada, page=self.page)
         abrir_dialogo(self.page, modal)
+        self.page.run_thread(modal.data["cargar_resumen"])
 
 
 def _modo_desde_ruta(route: str) -> str:
