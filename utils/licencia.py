@@ -21,6 +21,7 @@ _ARCHIVO_DEVICE = base_dir() / "device_id.txt"
 _ARCHIVO_DEMO_LOCK = base_dir() / ".demo_lock"
 _TIMEOUT = 15
 _DEMO_DIAS = 30
+COMPRA_URL = "https://facundohernandez.dev/comprar/kiosmico"
 # Clave para firmar el demo local (ofuscada; no es seguridad absoluta).
 _DEMO_SECRETO = "kms-demo-2026-" + "x9Qp#mZ!vR" + "-lic"
 
@@ -152,22 +153,35 @@ def demo_disponible() -> bool:
     return not demo_usado()
 
 
-def demo_valido() -> bool:
+def estado_demo() -> str:
+    """Distinguir prueba no iniciada, activa, vencida o dañada."""
     st = cargar_estado()
     if st.get("mode") != "demo":
-        return False
+        return "usada" if demo_usado() else "disponible"
     if st.get("device_id") != obtener_device_id():
-        return False
+        return "invalida"
     try:
         expira = float(st.get("demo_expira", 0))
-    except (TypeError, ValueError):
-        return False
-    if time.time() >= expira:
-        return False
-    sig = st.get("demo_sig", "")
-    if not hmac.compare_digest(sig, _firmar_demo(st["device_id"], expira)):
-        return False
-    return True
+        sig = st.get("demo_sig", "")
+        if not isinstance(sig, str) or not hmac.compare_digest(sig, _firmar_demo(st["device_id"], expira)):
+            return "invalida"
+        import math
+        if not math.isfinite(expira) or expira <= 0:
+            return "invalida"
+    except (TypeError, ValueError, KeyError):
+        return "invalida"
+    return "vencida" if time.time() >= expira else "activa"
+
+
+def dias_demo_restantes() -> int:
+    import math
+    if estado_demo() != "activa":
+        return 0
+    return max(0, min(_DEMO_DIAS, math.ceil((float(cargar_estado()["demo_expira"]) - time.time()) / 86400)))
+
+
+def demo_valido() -> bool:
+    return estado_demo() == "activa"
 
 
 def activar_demo() -> tuple[bool, str]:
@@ -197,7 +211,7 @@ def activar_demo() -> tuple[bool, str]:
 def esta_activada_local() -> bool:
     st = cargar_estado()
     if st.get("activated") and st.get("license_key"):
-        return True
+        return st.get("device_id") == obtener_device_id()
     return demo_valido()
 
 
@@ -219,7 +233,10 @@ def activar_licencia(license_key: str) -> tuple[bool, str, dict]:
         data = {}
     if r.status_code == 200 and data.get("success"):
         info = data.get("data") or {}
+        previo = cargar_estado()
         guardar_estado({
+            "mode": "licencia",
+            "demo_usado": bool(previo.get("demo_usado")) or demo_usado(),
             "license_key": license_key,
             "device_id": device_id,
             "activated": True,
@@ -251,6 +268,9 @@ def verificar_licencia(license_key: str | None = None) -> tuple[bool | None, str
     msg = data.get("message") or ("Licencia válida" if valid else "Licencia inválida")
     if valid:
         st = cargar_estado()
+        # Verify must never enroll a new device or replace an activated key.
+        if not (st.get("activated") and st.get("license_key") == lk and st.get("device_id") == obtener_device_id()):
+            return False, "La licencia existe. Usá Activar para registrar este dispositivo.", data
         st.update({
             "license_key": lk,
             "device_id": obtener_device_id(),

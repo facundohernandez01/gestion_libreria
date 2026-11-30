@@ -80,7 +80,8 @@ def validar_login(db_manager, usuario: str, clave: str) -> bool:
     return db_manager.autenticar_usuario(usuario, clave) is not None
 
 
-def LoginView(db_manager, on_login, page: ft.Page):
+def LoginView(db_manager, on_login, page: ft.Page, on_licencia=None):
+    from utils.licencia import demo_valido, dias_demo_restantes
     _rec_usuario, _rec_clave = _cargar_recordado()
     usuario_field = ft.TextField(
         label="Usuario", value=_rec_usuario, autofocus=True, width=320,
@@ -337,6 +338,7 @@ def LoginView(db_manager, on_login, page: ft.Page):
                 "INGRESAR", icon=ft.Icons.LOGIN, width=320, height=46,
                 style=BTN_PRIMARIO, on_click=ingresar),
             ayuda,
+            ft.TextButton(f"Demo · {dias_demo_restantes()} días restantes · Activar licencia", visible=demo_valido() and on_licencia is not None, on_click=lambda e: on_licencia() if on_licencia else None),
             ft.TextButton("Conectar con mi comercio", icon=ft.Icons.SETTINGS_ETHERNET, on_click=configurar_red),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
         padding=32, border_radius=14, width=400,

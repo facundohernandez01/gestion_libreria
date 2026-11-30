@@ -356,12 +356,12 @@ class LibreriaApp:
         from componente_licencia import LicenciaView
         self._set_vista(LicenciaView(
             db_manager=self.db, page=self.page,
-            on_activado=lambda: self.iniciar(), mensaje=mensaje))
+            on_activado=lambda: self.iniciar(), mensaje=mensaje, on_volver=self.iniciar))
 
     def mostrar_login(self):
         from componente_login import LoginView
         self._set_vista(LoginView(db_manager=self.db, on_login=self.on_login,
-                                  page=self.page))
+                                  page=self.page, on_licencia=self.mostrar_activacion_licencia))
 
     def _servicio_prefs(self):
         """Almacenamiento del navegador (localStorage) para recordar la sesión."""
@@ -474,6 +474,7 @@ class LibreriaApp:
             on_roles_usuarios=self.mostrar_roles_usuarios,
             modo_cliente=self.modo_web in ("cliente", "stock"),
             usuario_actual=self.usuario.get("usuario") or "",
+            on_licencia=self.mostrar_activacion_licencia,
         ))
 
     def mostrar_nueva_venta(self, filter_mode="descripcion"):

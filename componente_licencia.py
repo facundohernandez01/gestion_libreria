@@ -6,12 +6,21 @@ import flet as ft
 from ui.paleta import N
 from ui.helpers import snack
 from utils.licencia import (activar_licencia, activar_demo, demo_disponible,
-                            verificar_licencia, cargar_estado)
+                            verificar_licencia, cargar_estado, estado_demo, dias_demo_restantes, COMPRA_URL)
 
 
-def LicenciaView(db_manager=None, page=None, on_activado=None, mensaje=None):
+def LicenciaView(db_manager=None, page=None, on_activado=None, mensaje=None, on_volver=None):
+    estado = estado_demo()
+    vencida = estado == "vencida"
+    activa = estado == "activa"
+    titulo = "Tu demo de 30 días venció" if vencida else ("Activá tu licencia" if activa else "Bienvenido a Kiosmico")
+    descripcion = ("El período de prueba de 30 días terminó. Comprá tu licencia o ingresá la que ya recibiste. Tus datos se conservan." if vencida else
+                   f"Te quedan {dias_demo_restantes()} días de prueba. Podés activar tu licencia ahora." if activa else
+                   "Si ya compraste Kiosmico, activá tu licencia. También podés probarlo gratis durante 30 días." if demo_disponible() else
+                   "Ingresá una licencia comprada para continuar. La prueba no está disponible en este equipo.")
     license_field = ft.TextField(
-        label="License key", width=360, autofocus=True,
+        label="Clave de licencia", width=340, autofocus=True,
+        password=True, can_reveal_password=True,
         prefix_icon=ft.Icons.VPN_KEY)
     estado_text = ft.Text(mensaje or "", size=12, color=N.RED_400, visible=bool(mensaje))
     detalle_text = ft.Text("", size=11, color=N.GREY_400, visible=False)
@@ -133,8 +142,8 @@ def LicenciaView(db_manager=None, page=None, on_activado=None, mensaje=None):
     tarjeta = ft.Container(
         content=ft.Column([
             ft.Icon(ft.Icons.LOCK, size=56, color=N.BLUE_300),
-            ft.Text("ACTIVACIÓN DE LICENCIA", size=20, weight=ft.FontWeight.BOLD),
-            ft.Text("Ingresá la license key para desbloquear el software.",
+            ft.Text(titulo, size=20, weight=ft.FontWeight.BOLD, text_align=ft.TextAlign.CENTER),
+            ft.Text(descripcion,
                     size=12, color=N.GREY_400, text_align=ft.TextAlign.CENTER),
             ft.Container(height=8),
             license_field,
@@ -142,16 +151,19 @@ def LicenciaView(db_manager=None, page=None, on_activado=None, mensaje=None):
                 ft.FilledButton("ACTIVAR", icon=ft.Icons.CHECK, on_click=activar,
                                 style=ft.ButtonStyle(bgcolor=N.GREEN_700,
                                                      color=ft.Colors.WHITE)),
-                ft.OutlinedButton("VERIFICAR", icon=ft.Icons.REFRESH, on_click=verificar),
+                
             ], spacing=10),
+            ft.OutlinedButton("Comprar licencia", url=COMPRA_URL),
             ft.FilledButton("Probar demo (30 días)", icon=ft.Icons.HOURGLASS_TOP,
                             on_click=activar_demo_click,
+                            visible=demo_disponible(),
                             disabled=not demo_disponible(),
                             style=ft.ButtonStyle(bgcolor=N.BLUE_700,
                                                 color=ft.Colors.WHITE)),
+            ft.TextButton("Continuar con la demo", visible=activa and on_volver is not None, on_click=lambda e: on_volver() if on_volver else None),
             estado_text,
             detalle_text,
-        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, scroll=ft.ScrollMode.AUTO),
         padding=32, border_radius=14, width=420,
         bgcolor=ft.Colors.with_opacity(0.55, N.DEEP),
         border=ft.Border.all(1.5, ft.Colors.with_opacity(0.7, N.CYAN)),
