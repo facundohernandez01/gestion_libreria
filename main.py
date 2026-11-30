@@ -147,6 +147,7 @@ class LibreriaApp:
         self.caja_actual = None
 
         self.vista_actual = None
+        self._pantalla_licencia = False
         self.autenticado = False
         self.usuario = {}
         self.permisos = {}
@@ -161,6 +162,7 @@ class LibreriaApp:
 
         # Escape cierra el modal abierto (login, ajustes, venta, etc.)
         page.on_keyboard_event = self._on_keyboard
+        self.page.run_task(self._vigilar_licencia)
 
         if self.es_web:
             try:
@@ -223,6 +225,8 @@ class LibreriaApp:
 
     # ---------- teclado ----------
     def _on_keyboard(self, e):
+        if self._pantalla_licencia:
+            return
         key = (getattr(e, "key", "") or "").lower()
         if key == "escape":
             try:
@@ -240,6 +244,9 @@ class LibreriaApp:
 
     # ---------- permisos ----------
     def _puede(self, clave: str) -> bool:
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            return False
         from core.permisos import tiene
 
         return tiene(self.permisos, clave, self.es_admin)
@@ -250,6 +257,15 @@ class LibreriaApp:
         snack(self.page, "No tenés permiso para esta sección", ok=False)
 
     # ---------- navegación ----------
+    async def _vigilar_licencia(self):
+        from utils.licencia import esta_activada_local
+        while True:
+            await asyncio.sleep(30)
+            dialogs = getattr(self.page, "_dialogs", None)
+            busy = any(getattr(d,"open",False) for d in getattr(dialogs,"controls",[]))
+            if not busy and not self._pantalla_licencia and not esta_activada_local():
+                self.mostrar_activacion_licencia()
+
     def iniciar(self):
         from utils import licencia as _lic
 
@@ -287,7 +303,8 @@ class LibreriaApp:
             self.caja_actual = 0
             self.mostrar_ventana_principal()
 
-    def _set_vista(self, vista):
+    def _set_vista(self, vista, *, licencia=False):
+        self._pantalla_licencia = licencia
         self.vista_actual = vista
         self.page.controls.clear()
         self.page.add(vista)
@@ -302,12 +319,12 @@ class LibreriaApp:
         from componente_licencia import LicenciaView
         self._set_vista(LicenciaView(
             db_manager=self.db, page=self.page,
-            on_activado=lambda: self.iniciar(), mensaje=mensaje))
+            on_activado=lambda: self.iniciar(), mensaje=mensaje, on_volver=self.iniciar), licencia=True)
 
     def mostrar_login(self):
         from componente_login import LoginView
         self._set_vista(LoginView(db_manager=self.db, on_login=self.on_login,
-                                  page=self.page))
+                                  page=self.page, on_licencia=self.mostrar_activacion_licencia))
 
     def _servicio_prefs(self):
         """Almacenamiento del navegador (localStorage) para recordar la sesión."""
@@ -418,7 +435,8 @@ class LibreriaApp:
             permisos=self.permisos,
             es_admin=self.es_admin,
             on_roles_usuarios=self.mostrar_roles_usuarios,
-            modo_cliente=self.modo_web in ("cliente", "stock"),
+            modo_cliente=False,
+            on_licencia=self.mostrar_activacion_licencia,
         ))
 
     def mostrar_nueva_venta(self, filter_mode="descripcion"):

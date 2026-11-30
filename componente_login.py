@@ -11,7 +11,7 @@ from pathlib import Path
 import flet as ft
 from ui.paleta import N
 
-from utils.paths import base_dir as _base_dir
+from utils.paths import data_dir as _base_dir
 
 _RECUERDO_LOGIN = _base_dir() / "login_recordado.json"
 
@@ -19,7 +19,9 @@ _RECUERDO_LOGIN = _base_dir() / "login_recordado.json"
 def _cargar_recordado() -> tuple[str, str]:
     try:
         data = json.loads(_RECUERDO_LOGIN.read_text(encoding="utf-8"))
-        return str(data.get("usuario") or ""), str(data.get("clave") or "")
+        if "clave" in data:
+            _guardar_recordado(str(data.get("usuario") or ""), "")
+        return str(data.get("usuario") or ""), ""
     except Exception:
         return "", ""
 
@@ -27,7 +29,7 @@ def _cargar_recordado() -> tuple[str, str]:
 def _guardar_recordado(usuario: str, clave: str) -> None:
     try:
         _RECUERDO_LOGIN.write_text(
-            json.dumps({"usuario": usuario, "clave": clave}), encoding="utf-8")
+            json.dumps({"usuario": usuario}), encoding="utf-8")
     except Exception:
         pass
 
@@ -83,7 +85,8 @@ def validar_login(db_manager, usuario: str, clave: str) -> bool:
     return (usuario or "").strip() == user_ok and (clave or "").strip() == clave_ok
 
 
-def LoginView(db_manager, on_login, page: ft.Page):
+def LoginView(db_manager, on_login, page: ft.Page, on_licencia=None):
+    from utils.licencia import demo_valido, dias_demo_restantes
     _rec_usuario, _rec_clave = _cargar_recordado()
     usuario_field = ft.TextField(
         label="Usuario", value=_rec_usuario, autofocus=True, width=320,
@@ -156,6 +159,7 @@ def LoginView(db_manager, on_login, page: ft.Page):
                 "INGRESAR", icon=ft.Icons.LOGIN, width=320, height=46,
                 style=BTN_PRIMARIO, on_click=ingresar),
             ayuda,
+            ft.TextButton(f"Demo · {dias_demo_restantes()} días restantes · Activar licencia", visible=demo_valido() and on_licencia is not None, on_click=lambda e: on_licencia() if on_licencia else None),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
         padding=32, border_radius=14, width=400,
         bgcolor=ft.Colors.with_opacity(0.55, N.DEEP),

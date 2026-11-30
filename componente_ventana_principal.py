@@ -12,7 +12,8 @@ from ui.helpers import abrir_dialogo, cerrar_dialogo, snack
 from utils.paths import base_dir
 from utils.licencia import obtener_device_id
 
-def VentanaPrincipal(page: ft.Page, db_manager, caja_id, on_nueva_venta_teclado, on_nueva_venta_lector, on_gestion_articulos, on_cerrar_caja, on_compras=None, on_historial_cajas=None, on_ingreso_stock=None, on_salir=None, permisos=None, es_admin=False, on_roles_usuarios=None, modo_cliente=False):
+def VentanaPrincipal(page: ft.Page, db_manager, caja_id, on_nueva_venta_teclado, on_nueva_venta_lector, on_gestion_articulos, on_cerrar_caja, on_compras=None, on_historial_cajas=None, on_ingreso_stock=None, on_salir=None, permisos=None, es_admin=False, on_roles_usuarios=None, modo_cliente=False, on_licencia=None):
+    from utils.licencia import demo_valido, dias_demo_restantes
     """Ventana principal con lista de ventas y acciones"""
     permisos = permisos or {}
 
@@ -292,6 +293,7 @@ def VentanaPrincipal(page: ft.Page, db_manager, caja_id, on_nueva_venta_teclado,
                        size=13, color=ft.Colors.with_opacity(0.85, ft.Colors.WHITE)),
             ], alignment=ft.MainAxisAlignment.CENTER, spacing=8),
             ft.Container(expand=True),
+            ft.TextButton(f"Demo · {dias_demo_restantes()} días · Activar", visible=demo_valido() and on_licencia is not None, on_click=lambda e: on_licencia() if on_licencia else None),
             ft.TextButton("ACERCA DE", icon=ft.Icons.INFO_OUTLINE,
                           style=ft.ButtonStyle(color=ft.Colors.WHITE),
                           on_click=abrir_acerca),
