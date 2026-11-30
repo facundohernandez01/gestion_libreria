@@ -11,3 +11,14 @@ certificados/
 img/qr.png
 *.xlsx
 !ejemplo*.xlsx
+
+licencia.json
+.demo_lock
+device_id.txt
+login_recordado.json
+*.sqlite*
+*.db-wal
+*.db-shm
+build/
+dist/
+artifacts/

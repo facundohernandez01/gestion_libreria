@@ -126,13 +126,6 @@ from ui.helpers import abrir_dialogo
 logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
 
 
-def _iniciar_servidor_seguro(server_manager, settings) -> None:
-    try:
-        server_manager.iniciar(host=settings.api_host, port=settings.api_port)
-    except Exception:
-        pass
-
-
 class LibreriaApp:
     def __init__(self, page: ft.Page, modo_web: str = "admin",
                  codigo_inicial: str | None = None):
@@ -141,8 +134,8 @@ class LibreriaApp:
         self._token_sesion = None
         self._restauracion_intentada = False
         self._prefs = None
-        self.modo_web = modo_web
-        self.es_web = bool(getattr(page, "web", False))
+        self.modo_web = "admin"
+        self.es_web = False
         self._splash_close_file: str | None = None
         self.page.title = f"Sistema de Gestión — {settings.nombre_negocio}"
         from ui.theme import aplicar_tema
@@ -153,30 +146,6 @@ class LibreriaApp:
         self.db, self.modo = crear_acceso_datos()
         self.caja_actual = None
 
-        # Modo servidor: asegurar que el servidor HTTP esté disponible.
-        # En Windows se prefiere el servicio del SO (auto-inicio); si no está
-        # instalado se levanta en proceso al abrir la app.
-        if getattr(settings, "modo_red", "") == "servidor":
-            try:
-                if os.name == "nt":
-                    import windows_service as wsp
-
-                    if not (wsp.esta_instalado() and wsp.esta_corriendo()):
-                        from server_manager import server_manager
-
-                        threading.Thread(
-                            target=lambda: _iniciar_servidor_seguro(server_manager, settings),
-                            daemon=True,
-                        ).start()
-                else:
-                    from server_manager import server_manager
-
-                    threading.Thread(
-                        target=lambda: _iniciar_servidor_seguro(server_manager, settings),
-                        daemon=True,
-                    ).start()
-            except Exception:
-                pass
         self.vista_actual = None
         self.autenticado = False
         self.usuario = {}
@@ -556,114 +525,13 @@ class LibreriaApp:
         abrir_dialogo(self.page, modal)
 
 
-def _modo_desde_ruta(route: str) -> str:
-    partes = (route or "").split("?")[0].strip("/").lower().split("/")
-    primera = partes[0] if partes else ""
-    if primera == "cliente":
-        return "cliente"
-    if primera == "stock":
-        return "stock"
-    return "admin"
-
-
 def main(page: ft.Page):
-    try:
-        codigo = None
-        try:
-            from utils.scan_relay import leer_retorno
-
-            codigo = leer_retorno(page)  # vuelve de Binary Eye con ?codigo=
-        except Exception:
-            pass
-        modo = "stock" if codigo else _modo_desde_ruta(getattr(page, "route", ""))
-        LibreriaApp(page, modo_web=modo, codigo_inicial=codigo)
-    except Exception:
-        _cerrar_splash(_SPLASH_CLOSE_FILE)
-        try:
-            page.window.visible = True
-            page.window.maximized = True
-            page.update()
-        except Exception:
-            pass
-        raise
-
-
-def _servir(stop_event=None):
-    """Arranca el servidor FastAPI (bloqueante). Usado por el servicio Windows."""
-    from server_manager import servir_bloqueante
-
-    try:
-        servir_bloqueante(
-            host=settings.api_host,
-            port=settings.api_port,
-            stop_event=stop_event,
-        )
-    except Exception as ex:  # noqa: BLE001
-        _log_servicio(ex)
-        raise
-
-
-def _run_windows_service():
-    """Host del servicio Windows (SCM). No abre ninguna ventana."""
-    from windows_service import run_service
-
-    run_service(_servir)
-
-
-def _log_servicio(exc: BaseException) -> None:
-    try:
-        import traceback
-
-        from utils.paths import base_dir
-
-        with open(base_dir() / "servicio.log", "a", encoding="utf-8") as fh:
-            fh.write(traceback.format_exc() + "\n")
-    except Exception:
-        pass
-
-
-def _cli_servicio(accion) -> None:
-    try:
-        accion()
-    except Exception as ex:  # noqa: BLE001
-        _log_servicio(ex)
-        raise
-
+    LibreriaApp(page)
 
 if __name__ == "__main__":
-    if "--service" in sys.argv:
-        try:
-            _run_windows_service()
-        except Exception as ex:  # noqa: BLE001
-            _log_servicio(ex)
-            raise
-    elif "--server" in sys.argv:
-        _servir()
-    elif "--web" in sys.argv:
-        ft.run(main, view=ft.AppView.WEB_BROWSER,
-               host=getattr(settings, "web_host", "0.0.0.0"),
-               port=getattr(settings, "web_port", 8550))
-    elif "--install-service" in sys.argv:
-        from windows_service import instalar
-
-        _cli_servicio(lambda: instalar(auto_start=True, iniciar_ahora=True))
-    elif "--start-service" in sys.argv:
-        from windows_service import iniciar
-
-        _cli_servicio(iniciar)
-    elif "--stop-service" in sys.argv:
-        from windows_service import detener
-
-        _cli_servicio(detener)
-    elif "--uninstall-service" in sys.argv:
-        from windows_service import desinstalar
-
-        _cli_servicio(desinstalar)
-    else:
-        if _es_modo_web():
-            ft.run(main)
-        else:
-            _SPLASH_CLOSE_FILE = _lanzar_splash()
-            _preparar_icono_ventana()
-            ft.run(main, view=ft.AppView.FLET_APP_HIDDEN
-                   if _SPLASH_CLOSE_FILE else ft.AppView.FLET_APP)
+    if any(arg in sys.argv for arg in ("--server","--web","--service","--install-service","--start-service","--stop-service","--uninstall-service")):
+        raise SystemExit("Kiosmico independiente solo admite modo escritorio.")
+    os.environ.pop("FLET_FORCE_WEB_SERVER", None)
+    _SPLASH_CLOSE_FILE = _lanzar_splash()
+    _preparar_icono_ventana()
+    ft.run(main, view=ft.AppView.FLET_APP_HIDDEN if _SPLASH_CLOSE_FILE else ft.AppView.FLET_APP)

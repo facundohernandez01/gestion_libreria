@@ -208,184 +208,6 @@ def ConfigModal(page: ft.Page):
     facturar_efectivo_switch = ft.Switch(
         label="Facturar automáticamente en ventas efectivo", value=_cfg_bool("FACTURAR_AUTO_EFECTIVO", "facturar_auto_efectivo", False))
 
-    # ---------- campos RED / multi-usuario ----------
-    _modo_cfg = (cfg.get("MODO_RED") or settings.modo_red or "local").strip().lower()
-    if _modo_cfg not in ("local", "servidor", "cliente"):
-        _modo_cfg = "local"
-    red_modo_dropdown = ft.Dropdown(
-        width=180, label="Modo de red", value=_modo_cfg,
-        options=[ft.dropdown.Option("local", "Local"),
-                 ft.dropdown.Option("servidor", "Servidor"),
-                 ft.dropdown.Option("cliente", "Cliente")])
-    red_url_field = ft.TextField(
-        label="Dirección del servidor", width=340,
-        value=cfg.get("SERVER_URL") or settings.server_url or "http://127.0.0.1:8000")
-    red_estado_text = ft.Text("", size=12, color=N.GREEN_400)
-
-    def _escanear_red(e=None):
-        red_estado_text.value = "🔍 Escaneando la red…"
-        page.update()
-
-        def worker():
-            from server_manager import escanear_servidor
-
-            try:
-                encontrados = escanear_servidor(puerto=int(cfg.get("API_PORT") or settings.api_port or 8000))
-            except Exception as ex:  # noqa: BLE001
-                encontrados = []
-                red_estado_text.value = f"❌ {ex}"
-            if encontrados:
-                red_url_field.value = encontrados[0]
-                red_estado_text.value = f"✅ Servidor detectado: {encontrados[0]}"
-            else:
-                red_estado_text.value = "⚠️ No se detectó ningún servidor. Ingrése la IP manualmente."
-            page.update()
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _info_servidor() -> dict:
-        servicio_instalado = False
-        servicio_corriendo = False
-        try:
-            import windows_service as wsp
-
-            if wsp.is_windows():
-                servicio_instalado = wsp.esta_instalado()
-                if servicio_instalado:
-                    servicio_corriendo = wsp.esta_corriendo()
-        except Exception:
-            pass
-        en_proceso = False
-        try:
-            from server_manager import server_manager
-
-            en_proceso = bool(server_manager.activo)
-        except Exception:
-            pass
-        activo = servicio_corriendo or en_proceso
-        if servicio_corriendo:
-            descripcion = ("✅ Servicio Windows en ejecución "
-                           "(sigue activo al cerrar la app).")
-        elif en_proceso:
-            try:
-                descripcion = f"✅ Servidor activo en {server_manager.url()}"
-            except Exception:
-                descripcion = "✅ Servidor activo."
-        elif servicio_instalado:
-            descripcion = "⏸️ Servicio Windows instalado, detenido."
-        else:
-            descripcion = "Servidor detenido."
-        return {
-            "activo": activo,
-            "servicio_instalado": servicio_instalado,
-            "servicio_corriendo": servicio_corriendo,
-            "en_proceso": en_proceso,
-            "descripcion": descripcion,
-        }
-
-    def _actualizar_controles_servidor(mensaje: str | None = None) -> None:
-        info = _info_servidor()
-        red_estado_text.value = mensaje or info["descripcion"]
-        btn_encender.visible = not info["activo"]
-        btn_detener.visible = info["activo"]
-        btn_quitar.visible = info["servicio_instalado"]
-        if not info["activo"]:
-            if info["servicio_instalado"]:
-                btn_encender.content = "🖥️ Iniciar servicio"
-            elif os.name == "nt":
-                btn_encender.content = "🖥️ Instalar y encender servicio"
-            else:
-                btn_encender.content = "🖥️ Encender servidor"
-        try:
-            page.update()
-        except Exception:
-            pass
-
-    def _encender_servidor(e=None):
-        puerto = int(cfg.get("API_PORT") or settings.api_port or 8000)
-        red_estado_text.value = "⏳ Iniciando servidor…"
-        page.update()
-
-        def worker():
-            mensaje = None
-            try:
-                if os.name == "nt":
-                    import windows_service as wsp
-
-                    if wsp.esta_instalado():
-                        if not wsp.esta_corriendo() and not wsp.iniciar_con_elevacion():
-                            raise RuntimeError("El servicio no pudo iniciarse.")
-                        mensaje = ("✅ Servicio Windows activo (inicio automático, "
-                                   "sigue funcionando al cerrar la app).")
-                    else:
-                        if not wsp.instalar_con_elevacion():
-                            raise RuntimeError("El servicio no quedó activo.")
-                        mensaje = ("✅ Servicio Windows instalado y activo "
-                                   "(inicio automático, sigue funcionando al cerrar la app).")
-                else:
-                    from server_manager import server_manager
-
-                    url = server_manager.iniciar(host=settings.api_host, port=puerto)
-                    mensaje = f"✅ Servidor activo en {url}"
-            except Exception as ex:  # noqa: BLE001
-                mensaje = f"❌ No se pudo activar el servidor: {ex}"
-            _actualizar_controles_servidor(mensaje)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _detener_servidor(e=None):
-        red_estado_text.value = "⏳ Deteniendo servidor…"
-        page.update()
-
-        def worker():
-            detenido = False
-            error = None
-            try:
-                import windows_service as wsp
-
-                if wsp.is_windows() and wsp.esta_instalado():
-                    if wsp.detener_con_elevacion():
-                        detenido = True
-                    else:
-                        error = "el servicio no se detuvo"
-            except Exception as ex:  # noqa: BLE001
-                error = str(ex)
-            try:
-                from server_manager import server_manager
-
-                if server_manager.activo:
-                    server_manager.detener()
-                    detenido = True
-            except Exception:  # noqa: BLE001
-                pass
-            if error:
-                mensaje = f"❌ No se pudo detener el servidor: {error}"
-            else:
-                mensaje = ("⏹️ Servidor detenido." if detenido
-                           else "ℹ️ El servidor ya estaba detenido.")
-            _actualizar_controles_servidor(mensaje)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _quitar_servicio(e=None):
-        def worker():
-            try:
-                import windows_service as wsp
-
-                if wsp.is_windows() and wsp.esta_instalado():
-                    if wsp.desinstalar_con_elevacion():
-                        mensaje = ("🗑️ Servicio desinstalado "
-                                   "(no volverá a iniciar solo).")
-                    else:
-                        mensaje = "❌ No se pudo desinstalar el servicio."
-                else:
-                    mensaje = "ℹ️ No hay servicio instalado."
-            except Exception as ex:  # noqa: BLE001
-                mensaje = f"❌ Error: {ex}"
-            _actualizar_controles_servidor(mensaje)
-
-        threading.Thread(target=worker, daemon=True).start()
-
     # ---------- campos directorios de comprobantes ----------
     async def _pick_dir_comprobantes(e=None):
         picked = await pick_folder(page, title="Carpeta de comprobantes .txt",
@@ -473,16 +295,9 @@ def ConfigModal(page: ft.Page):
         except Exception:
             pass
 
-    def _guardar_red_en_db():
-        db.set_config("MODO_RED", (red_modo_dropdown.value or "local").lower())
-        db.set_config("SERVER_URL", red_url_field.value.strip())
+    def _guardar_directorios():
         db.set_config("COMPROBANTES_DIR", comprobantes_dir_field.value.strip())
         db.set_config("TICKETS_DIR", tickets_dir_field.value.strip())
-        try:
-            settings.reload()
-        except Exception:
-            pass
-
 
     qr_url_saved = settings.mp_qr_url or cfg.get("QR_URL", "")
     qr_image = ft.Image(src=qr_url_saved or None, width=140, height=140,
@@ -640,10 +455,8 @@ def ConfigModal(page: ft.Page):
                        qr_image.src or "")
         _guardar_ventas_en_db()
         _guardar_afip_en_db()
-        _guardar_red_en_db()
+        _guardar_directorios()
         _guardar_seguridad_en_db()
-        if (red_modo_dropdown.value or "").lower() == "servidor":
-            _encender_servidor()
         settings.reload()
         snack(page, "✅ Configuración guardada con éxito", ok=True)
         dialog.open = False
@@ -748,40 +561,6 @@ def ConfigModal(page: ft.Page):
             tickets_dir_row,
             ft.Text("Los comprobantes .txt van en la primera carpeta; los tickets PDF "
                     "y facturas emitidas en la segunda.",
-                    size=11, italic=True, color=N.GREY_500),
-        ], spacing=8),
-        padding=12, bgcolor=ft.Colors.with_opacity(0.05, N.BLUE_GREY_800),
-        border_radius=8)
-
-    btn_encender = ft.FilledButton("🖥️ Encender servidor", icon=ft.Icons.PLAY_ARROW,
-                                   on_click=_encender_servidor)
-    btn_detener = ft.FilledButton("⏹️ Detener servidor", icon=ft.Icons.STOP,
-                                  on_click=_detener_servidor)
-    btn_quitar = ft.TextButton("🗑️ Quitar servicio", icon=ft.Icons.DELETE_OUTLINE,
-                               on_click=_quitar_servicio)
-    _actualizar_controles_servidor()
-
-    seccion_red = ft.Container(
-        content=ft.Column([
-            ft.Text("🌐 Red / Multi-usuario", size=14, weight=ft.FontWeight.BOLD,
-                    color=N.INDIGO_400),
-            ft.Row([red_modo_dropdown], spacing=8, wrap=True),
-            red_url_field,
-            ft.Row([
-                ft.FilledButton("🔍 Escanear red", icon=ft.Icons.WIFI_FIND,
-                                on_click=_escanear_red),
-                btn_encender,
-                btn_detener,
-                btn_quitar,
-            ], spacing=8, wrap=True),
-            red_estado_text,
-            ft.Text("En Windows el servidor se instala como servicio con inicio automático "
-                    "(no hace falta tener la app abierta). Requiere permisos de administrador.\n"
-                    "Servidor: comparte la DB por HTTP (WAL + lock).\n"
-                    "Cliente: conecta a otra PC de la red.\n"
-                    f"Versión web en la LAN: iniciá con --web y abrí "
-                    f"http://IP-del-servidor:{getattr(settings, 'web_port', 8550)}"
-                    "/cliente (caja) o /stock (depósito).",
                     size=11, italic=True, color=N.GREY_500),
         ], spacing=8),
         padding=12, bgcolor=ft.Colors.with_opacity(0.05, N.BLUE_GREY_800),
@@ -996,7 +775,7 @@ def ConfigModal(page: ft.Page):
         ft.ResponsiveRow([
             ft.Column([seccion_negocio, seccion_ventas],
                       col={"xs": 12, "lg": 6}, spacing=10),
-            ft.Column([seccion_seguridad, seccion_directorios, seccion_red],
+            ft.Column([seccion_seguridad, seccion_directorios],
                       col={"xs": 12, "lg": 6}, spacing=10),
         ], spacing=10, run_spacing=10),
     ])
@@ -1007,7 +786,7 @@ def ConfigModal(page: ft.Page):
         _tab_content([seccion_facturacion]),
         backup_tab,
     ]
-    etiquetas = ["🏪 Tienda", "🔐 Mercado Pago", "🧾 Facturación AFIP", "💾 Backup"]
+    etiquetas = ["🏪 Negocio", "🔐 Mercado Pago", "🧾 Facturación AFIP", "💾 Backup"]
     sel = {"idx": 0}
     botones_tab: list = []
 

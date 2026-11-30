@@ -15,37 +15,11 @@ from dataclasses import dataclass, field
 
 
 def _load_dotenv_if_available() -> None:
-    try:
-        from utils.paths import base_dir
-
-        env_path = base_dir() / ".env"
-    except Exception:
-        env_path = None
-    try:
-        from dotenv import load_dotenv  # type: ignore
-
-        if env_path is not None and env_path.exists():
-            load_dotenv(env_path, override=False)
-        else:
-            load_dotenv()
-        return
-    except Exception:
-        pass
-    # Fallback mínimo sin dependencias: parsea .env
-    try:
-        from pathlib import Path
-
-        path = env_path or Path(".env")
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, _, val = line.partition("=")
-            key = key.strip()
-            if key and key not in __import__("os").environ:
-                __import__("os").environ[key] = val.strip().strip("'\"")
-    except Exception:
-        pass
+    from utils.paths import data_dir
+    from dotenv import load_dotenv
+    path = data_dir() / ".env"
+    if path.is_file():
+        load_dotenv(path, override=False)
 
 
 _load_dotenv_if_available()
@@ -214,7 +188,7 @@ class Settings:
         self.facturar_auto_qr = _env_bool("FACTURAR_AUTO_QR", False)
         self.facturar_auto_efectivo = _env_bool("FACTURAR_AUTO_EFECTIVO", False)
 
-        self.modo_red = _env("MODO_RED", "local").strip().lower()
+        self.modo_red = "local"
         self.server_url = _env("SERVER_URL", "http://127.0.0.1:8000")
         self.api_key = _env("API_KEY", "libreria-lan")
         self.api_host = _env("API_HOST", "0.0.0.0")
@@ -222,8 +196,10 @@ class Settings:
         self.web_host = _env("WEB_HOST", "0.0.0.0")
         self.web_port = _env_int("WEB_PORT", 8550)
 
-        self.comprobantes_dir = _env("COMPROBANTES_DIR", "comprobantes")
-        self.tickets_dir = _env("TICKETS_DIR", "tickets")
+        from utils.paths import data_dir
+        self.comprobantes_dir = str(data_dir() / "comprobantes")
+        self.tickets_dir = str(data_dir() / "tickets")
+        self.facturacion_dir = self.tickets_dir
 
         # La DB (Ajustes) manda sobre .env para las claves gestionadas en Ajustes.
         if from_db:
@@ -307,8 +283,6 @@ class Settings:
         s("mp_external_store_id", "EXTERNAL_STORE_ID")
         s("mp_external_pos_id", "EXTERNAL_POS_ID")
         s("mp_qr_url", "QR_URL")
-        s("modo_red", "MODO_RED")
-        s("server_url", "SERVER_URL")
         s("comprobantes_dir", "COMPROBANTES_DIR")
         s("tickets_dir", "TICKETS_DIR")
 

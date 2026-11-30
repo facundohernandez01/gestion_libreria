@@ -1,25 +1,17 @@
-"""Rutas portables: funciona igual con `python main.py` y con el .exe (frozen).
-
-Portado del build (utils/paths.py): resuelve la DB junto al ejecutable
-cuando la app corre congelada con PyInstaller.
-"""
-from __future__ import annotations
-
+"""Separate application assets from writable standalone data."""
+from pathlib import Path
 import os
 import sys
-from pathlib import Path
-
 
 def base_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return Path(sys.executable).resolve().parent if getattr(sys,"frozen",False) else Path(__file__).resolve().parent.parent
 
+def data_dir() -> Path:
+    root = (Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData/Local"))) if os.name == "nt"
+            else Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share"))
+    path = root / "KiosmicoStandalone"
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return path
 
 def db_path(filename: str = "libreria.db") -> str:
-    """Ruta de la DB: respeta DB_PATH del .env si está definida."""
-    env = os.getenv("DB_PATH", "").strip()
-    if env:
-        p = Path(env)
-        return str(p if p.is_absolute() else base_dir() / p)
-    return str(base_dir() / filename)
+    return str(data_dir() / Path(filename).name)
