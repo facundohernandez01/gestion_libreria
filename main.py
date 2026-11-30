@@ -185,6 +185,8 @@ class LibreriaApp:
             except Exception:
                 pass
         self.vista_actual = None
+        self._pantalla_licencia = False
+        self._monitor_licencia = None
         self.autenticado = False
         self.usuario = {}
         self.permisos = {}
@@ -261,6 +263,8 @@ class LibreriaApp:
 
     # ---------- teclado ----------
     def _on_keyboard(self, e):
+        if self._pantalla_licencia:
+            return
         key = (getattr(e, "key", "") or "").lower()
         if key == "escape":
             try:
@@ -278,6 +282,11 @@ class LibreriaApp:
 
     # ---------- permisos ----------
     def _puede(self, clave: str) -> bool:
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            if not self._hay_operacion_abierta() and not self._pantalla_licencia:
+                self.mostrar_activacion_licencia()
+            return False
         from core.permisos import tiene
 
         return tiene(self.permisos, clave, self.es_admin)
@@ -288,8 +297,26 @@ class LibreriaApp:
         snack(self.page, "No tenés permiso para esta sección", ok=False)
 
     # ---------- navegación ----------
+    def _hay_operacion_abierta(self):
+        dialogs = getattr(self.page, "_dialogs", None)
+        if dialogs is None:
+            return False
+        return any(getattr(d, "open", False) for d in getattr(dialogs, "controls", []))
+
+    async def _vigilar_licencia(self):
+        from utils.licencia import requiere_activacion
+        try:
+            while True:
+                await asyncio.sleep(30)
+                if requiere_activacion(operacion_abierta=self._hay_operacion_abierta(), pantalla_licencia=self._pantalla_licencia):
+                    self.mostrar_activacion_licencia()
+        finally:
+            self._monitor_licencia = None
+
     def iniciar(self):
         from utils import licencia as _lic
+        if self._monitor_licencia is None:
+            self._monitor_licencia = self.page.run_task(self._vigilar_licencia)
 
         if not _lic.esta_activada_local():
             self.mostrar_activacion_licencia()
@@ -341,7 +368,8 @@ class LibreriaApp:
             self.caja_actual = 0
             self.mostrar_ventana_principal()
 
-    def _set_vista(self, vista):
+    def _set_vista(self, vista, *, licencia=False):
+        self._pantalla_licencia = licencia
         self.vista_actual = vista
         self.page.controls.clear()
         self.page.add(vista)
@@ -356,9 +384,13 @@ class LibreriaApp:
         from componente_licencia import LicenciaView
         self._set_vista(LicenciaView(
             db_manager=self.db, page=self.page,
-            on_activado=lambda: self.iniciar(), mensaje=mensaje, on_volver=self.iniciar))
+            on_activado=lambda: self.iniciar(), mensaje=mensaje, on_volver=self.iniciar), licencia=True)
 
     def mostrar_login(self):
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            self.mostrar_activacion_licencia()
+            return
         from componente_login import LoginView
         self._set_vista(LoginView(db_manager=self.db, on_login=self.on_login,
                                   page=self.page, on_licencia=self.mostrar_activacion_licencia))
@@ -458,6 +490,10 @@ class LibreriaApp:
         self.mostrar_ventana_principal()
 
     def mostrar_ventana_principal(self):
+        from utils.licencia import esta_activada_local
+        if not esta_activada_local():
+            self.mostrar_activacion_licencia()
+            return
         from componente_ventana_principal import VentanaPrincipal
         self._set_vista(VentanaPrincipal(
             page=self.page, db_manager=self.db, caja_id=self.caja_actual,

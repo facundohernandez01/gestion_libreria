@@ -215,6 +215,11 @@ def esta_activada_local() -> bool:
     return demo_valido()
 
 
+def requiere_activacion(*, operacion_abierta=False, pantalla_licencia=False) -> bool:
+    """Don't interrupt a payment or replace a license form being edited."""
+    return not operacion_abierta and not pantalla_licencia and not esta_activada_local()
+
+
 def activar_licencia(license_key: str) -> tuple[bool, str, dict]:
     license_key = (license_key or "").strip()
     if not license_key:

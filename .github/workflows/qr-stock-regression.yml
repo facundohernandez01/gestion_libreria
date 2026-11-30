@@ -78,6 +78,8 @@ jobs:
             tests/test_lan_https.py \
             tests/test_https_ip_instalador.py \
             tests/test_installation_kits.py \
+            tests/test_licencia_demo.py \
+            tests/test_distribution_packaging.py \
             tests/test_pos_server_http_functional.py \
             tests/test_pos_credentials_security.py \
             tests/test_mp_orders_webhook.py \

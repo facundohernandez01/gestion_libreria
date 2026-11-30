@@ -38,3 +38,14 @@ def test_activar_licencia_durante_demo(monkeypatch):
     assert lic.esta_activada_local()
     assert lic.cargar_estado()["mode"]=="licencia"
     assert lic.demo_usado()
+
+
+def test_vencimiento_sin_interrumpir_operacion(monkeypatch):
+    now=1_800_000_000
+    monkeypatch.setattr(lic.time,"time",lambda:now)
+    assert lic.activar_demo()[0]
+    assert not lic.requiere_activacion()
+    monkeypatch.setattr(lic.time,"time",lambda:now+30*86400)
+    assert not lic.requiere_activacion(operacion_abierta=True)
+    assert not lic.requiere_activacion(pantalla_licencia=True)
+    assert lic.requiere_activacion()

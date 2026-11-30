@@ -100,4 +100,4 @@ def load(*, path=PROFILE):
     cert,key,ca=root/"server.crt",root/"server.key",root/"root.crt"
     if not all(p.is_file() for p in (cert,key,ca)):
         raise RuntimeError("HTTPS configurado pero faltan certificados; no se iniciará HTTP.")
-    return {"ip":str(ip),"url":f"https://{ip}","ca":str(ca),"cert":str(cert),"key":str(key)}
+    return {"ip":str(ip),"port":port,"url":tls_url(ip, port),"ca":str(ca),"cert":str(cert),"key":str(key)}
