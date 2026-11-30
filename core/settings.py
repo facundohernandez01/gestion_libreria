@@ -44,13 +44,8 @@ def _env_int(key: str, default: int = 0) -> int:
 
 
 def _default_db_path() -> str:
-    """Ruta absoluta de la DB junto al ejecutable/proyecto."""
-    try:
-        from utils.paths import db_path
-
-        return db_path()
-    except Exception:
-        return "libreria.db"
+    from utils.paths import db_path
+    return db_path()
 
 
 @dataclass

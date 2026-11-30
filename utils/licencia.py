@@ -8,6 +8,7 @@ import os
 import platform
 import subprocess
 import time
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -34,10 +35,16 @@ def _leer_archivo(path: Path) -> str:
 
 
 def _escribir_archivo(path: Path, valor: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent)
     try:
-        path.write_text(valor, encoding="utf-8")
-    except Exception:
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(valor)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def _machine_guid_windows() -> str:
@@ -117,16 +124,14 @@ def obtener_device_id() -> str:
 
 def cargar_estado() -> dict:
     try:
-        return json.loads(_ARCHIVO_ESTADO.read_text(encoding="utf-8"))
+        data = json.loads(_ARCHIVO_ESTADO.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
 
 def guardar_estado(data: dict) -> None:
-    try:
-        _ARCHIVO_ESTADO.write_text(json.dumps(data), encoding="utf-8")
-    except Exception:
-        pass
+    _escribir_archivo(_ARCHIVO_ESTADO, json.dumps(data))
 
 
 def borrar_estado() -> None:
@@ -150,7 +155,7 @@ def demo_usado() -> bool:
 
 
 def demo_disponible() -> bool:
-    return not demo_usado()
+    return not demo_usado() and not esta_activada_local()
 
 
 def estado_demo() -> str:
@@ -185,6 +190,8 @@ def demo_valido() -> bool:
 
 
 def activar_demo() -> tuple[bool, str]:
+    if cargar_estado().get("license_key") and esta_activada_local():
+        return False, "Este equipo ya tiene una licencia activa."
     if demo_usado():
         # Si hay demo previo expirado, no permitir reactivar.
         if demo_valido():
@@ -202,7 +209,7 @@ def activar_demo() -> tuple[bool, str]:
         "activated": True,
     })
     try:
-        _ARCHIVO_DEMO_LOCK.write_text(sig, encoding="utf-8")
+        _escribir_archivo(_ARCHIVO_DEMO_LOCK, sig)
     except Exception:
         pass
     return True, f"Demo activado por {_DEMO_DIAS} días"
@@ -230,8 +237,8 @@ def activar_licencia(license_key: str) -> tuple[bool, str, dict]:
         r = requests.post(url, json={"license_key": license_key,
                                      "device_id": device_id},
                           timeout=_TIMEOUT)
-    except requests.RequestException as ex:
-        return False, f"Error de red: {ex}", {}
+    except requests.RequestException:
+        return False, "No se pudo conectar al servicio de licencias. Revisá Internet y reintentá.", {}
     try:
         data = r.json()
     except Exception:

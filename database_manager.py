@@ -215,12 +215,8 @@ class DatabaseManager:
 
     def __init__(self, db_path: str | None = None):
         if db_path is None:
-            try:
-                from core.settings import settings  # import tardío, evita ciclo
-
-                db_path = settings.db_path
-            except Exception:
-                db_path = os.getenv("DB_PATH", "libreria.db")
+            from utils.paths import db_path as standalone_db_path
+            db_path = standalone_db_path()
         self.db_path = db_path
         self.usuario_actual = (os.getenv("USUARIO_ACTUAL", "") or "").strip()
         # Asegurar carpeta padre
