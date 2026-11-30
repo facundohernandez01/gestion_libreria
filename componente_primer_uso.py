@@ -22,6 +22,9 @@ def _marcar_primer_uso(db_manager, activo: bool) -> None:
 
 def PrimerUsoView(db_manager, on_finish, page: ft.Page):
     estado = {"paso": 0}
+    admin_user = ft.TextField(label="Usuario administrador", value="admin", width=300)
+    admin_pass = ft.TextField(label="Contraseña (mínimo 12 caracteres)", password=True, can_reveal_password=True, width=340)
+    admin_confirm = ft.TextField(label="Repetir contraseña", password=True, width=340)
 
     # ---------- paso 1: negocio ----------
     nombre_field = ft.TextField(
@@ -227,6 +230,8 @@ def PrimerUsoView(db_manager, on_finish, page: ft.Page):
         nombre_field, direccion_field,
         ft.Row([cuit_field, telefono_field], spacing=10),
         recargo_field,
+        ft.Text("Creá el administrador del comercio", weight=ft.FontWeight.BOLD),
+        admin_user, admin_pass, admin_confirm,
     ], spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
 
     paso_facturacion = ft.Column([
@@ -330,6 +335,16 @@ def PrimerUsoView(db_manager, on_finish, page: ft.Page):
         if not (nombre_field.value or "").strip():
             snack(page, "Ingresá el nombre del negocio", ok=False)
             return False
+        from services.passwords import validar_nueva_clave
+        try:
+            if not (admin_user.value or "").strip():
+                raise ValueError("Ingresá un usuario administrador.")
+            validar_nueva_clave(admin_pass.value or "")
+            if admin_pass.value != admin_confirm.value:
+                raise ValueError("Las contraseñas no coinciden.")
+        except ValueError as exc:
+            snack(page, str(exc), ok=False)
+            return False
         return True
 
     def _siguiente(e=None):
@@ -353,6 +368,21 @@ def PrimerUsoView(db_manager, on_finish, page: ft.Page):
             recargo = float((recargo_field.value or "0").replace(",", "."))
         except ValueError:
             recargo = 0.0
+        admin = next((u for u in db_manager.listar_usuarios() if u.get("es_admin")), None)
+        role = next((r for r in db_manager.listar_roles() if r.get("es_admin")), None)
+        if not role:
+            snack(page,"No se encontró el rol administrador.",ok=False)
+            return
+        user = {"usuario":admin_user.value.strip(),"clave":admin_pass.value,
+                "nombre":"Administrador","rol_id":role["id"],"activo":True}
+        if admin:
+            user["id"] = admin["id"]
+        uid, error = db_manager.guardar_usuario(user)
+        if not uid:
+            snack(page,error or "No se pudo crear el administrador.",ok=False)
+            return
+        db_manager.set_config("LOGIN_USUARIO", admin_user.value.strip())
+        db_manager.set_config("LOGIN_CLAVE", "")
         db_manager.set_config("NOMBRE_NEGOCIO", nombre_field.value.strip())
         db_manager.set_config("DIRECCION", (direccion_field.value or "").strip())
         db_manager.set_config("CUIT", (cuit_field.value or "").strip())
@@ -413,7 +443,6 @@ def PrimerUsoView(db_manager, on_finish, page: ft.Page):
             ft.Row([
                 btn_anterior,
                 ft.Container(expand=True),
-                ft.TextButton("Omitir por ahora", on_click=_omitir),
                 btn_siguiente,
                 btn_finalizar,
             ], spacing=10),

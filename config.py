@@ -73,15 +73,6 @@ def ConfigModal(page: ft.Page):
     vuelto_switch = ft.Switch(
         label="Vuelto: pedir con cuánto paga y mostrar el vuelto",
         value=_cfg_bool("VUELTO_ACTIVO", "vuelto_activo", False))
-    login_user_field = ft.TextField(
-        label="Usuario de acceso", width=220,
-        value=cfg.get("LOGIN_USUARIO") or "admin")
-    login_pass_field = ft.TextField(
-        label="Clave de acceso", width=220, password=True,
-        can_reveal_password=True, value=cfg.get("LOGIN_CLAVE") or "admin")
-    resultado_text = ft.Text("", size=12, color=N.GREEN_400)
-
-    # ---------- campos AFIP ----------
     afip_cuit_field = ft.TextField(
         label="CUIT del emisor", width=200,
         value=cfg.get("AFIP_CUIT") or settings.afip_cuit or settings.cuit or "")
@@ -272,29 +263,6 @@ def ConfigModal(page: ft.Page):
         db.set_config("TARJETA_CREDITO_ACTIVO", "SI" if credito_activo_switch.value else "NO")
         db.set_config("VUELTO_ACTIVO", "SI" if vuelto_switch.value else "NO")
 
-    def _guardar_seguridad_en_db():
-        usuario = (login_user_field.value or "").strip() or "admin"
-        clave = (login_pass_field.value or "").strip() or "admin"
-        db.set_config("LOGIN_USUARIO", usuario)
-        db.set_config("LOGIN_CLAVE", clave)
-        # Mantener sincronizado el usuario ADMIN de la tabla usuarios.
-        try:
-            rol_admin = next((r for r in db.listar_roles() if r.get("es_admin")),
-                             None)
-            admin_user = next((u for u in db.listar_usuarios()
-                               if u.get("es_admin")), None)
-            if rol_admin:
-                datos = {
-                    "usuario": usuario, "clave": clave,
-                    "nombre": (admin_user or {}).get("nombre") or "Administrador",
-                    "rol_id": rol_admin["id"], "activo": True,
-                }
-                if admin_user:
-                    datos["id"] = admin_user["id"]
-                db.guardar_usuario(datos)
-        except Exception:
-            pass
-
     def _guardar_directorios():
         db.set_config("COMPROBANTES_DIR", comprobantes_dir_field.value.strip())
         db.set_config("TICKETS_DIR", tickets_dir_field.value.strip())
@@ -456,7 +424,6 @@ def ConfigModal(page: ft.Page):
         _guardar_ventas_en_db()
         _guardar_afip_en_db()
         _guardar_directorios()
-        _guardar_seguridad_en_db()
         settings.reload()
         snack(page, "✅ Configuración guardada con éxito", ok=True)
         dialog.open = False
@@ -535,19 +502,6 @@ def ConfigModal(page: ft.Page):
             facturar_qr_switch,
             facturar_efectivo_switch,
             ft.Text("Por defecto: facturación automática DESACTIVADA (NO).",
-                    size=11, italic=True, color=N.GREY_500),
-        ], spacing=8),
-        padding=12, bgcolor=ft.Colors.with_opacity(0.05, N.BLUE_GREY_800),
-        border_radius=8)
-
-    seccion_seguridad = ft.Container(
-        content=ft.Column([
-            ft.Text("🔑 Acceso al sistema", size=14, weight=ft.FontWeight.BOLD,
-                    color=N.AMBER_400),
-            ft.Row([login_user_field, login_pass_field], spacing=8, wrap=True),
-            ft.Text("Este campo actualiza el usuario ADMIN. Para crear otros "
-                    "usuarios, roles y permisos usá ROLES Y USUARIOS. Las claves "
-                    "se guardan en la base sin cifrado.",
                     size=11, italic=True, color=N.GREY_500),
         ], spacing=8),
         padding=12, bgcolor=ft.Colors.with_opacity(0.05, N.BLUE_GREY_800),
@@ -775,7 +729,7 @@ def ConfigModal(page: ft.Page):
         ft.ResponsiveRow([
             ft.Column([seccion_negocio, seccion_ventas],
                       col={"xs": 12, "lg": 6}, spacing=10),
-            ft.Column([seccion_seguridad, seccion_directorios],
+            ft.Column([seccion_directorios],
                       col={"xs": 12, "lg": 6}, spacing=10),
         ], spacing=10, run_spacing=10),
     ])
