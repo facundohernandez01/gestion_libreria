@@ -99,6 +99,10 @@ def _default_secure_api_key(db_path: str) -> str:
 def credencial_pos_local():
     """Credencial individual, separada de la clave compartida del servidor."""
     from pathlib import Path
+    from services.client_tls import credencial_vinculada
+    current = credencial_vinculada()
+    if current:
+        return current
     path = Path.home() / ".config" / "intrashop" / "pos_device_key"
     try:
         value = path.read_text(encoding="utf-8").strip()

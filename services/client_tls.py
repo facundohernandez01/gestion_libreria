@@ -44,18 +44,27 @@ def _fingerprint(pem: str) -> str:
     return cert.fingerprint(hashes.SHA256()).hex().upper()
 
 
-def guardar_confianza(url: str, pem: str, huella_confirmada: str, *, destino=None):
-    """La huella debe verificarse por separado en la consola del comercio."""
+def _perfil_confirmado(url, pem, huella_confirmada):
     url = validar_url_servidor(url)
     fingerprint = _fingerprint(pem)
     if not hmac.compare_digest(fingerprint, huella_confirmada.replace(" ", "").replace(":", "").upper()):
         raise ValueError("La huella no coincide con POS Server")
+    return {"url": url, "ca": pem, "sha256": fingerprint}
+
+
+def guardar_confianza(url: str, pem: str, huella_confirmada: str, *, destino=None):
+    """Guardar solo confianza pública; la vinculación usa otro flujo."""
+    data = _perfil_confirmado(url, pem, huella_confirmada)
+    _guardar_perfil(data, destino=destino)
+
+
+def _guardar_perfil(data, *, destino=None):
     path = Path(destino or TRUST_FILE)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, tmp = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump({"url": url, "ca": pem, "sha256": fingerprint}, stream)
+            json.dump(data, stream)
         os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
@@ -67,6 +76,10 @@ def opciones_http(url: str, *, origen=None) -> dict:
     if not path.exists():
         return {"trust_env": False}
     data = json.loads(path.read_text(encoding="utf-8"))
+    return _opciones_perfil(url, data)
+
+
+def _opciones_perfil(url, data):
     if url.rstrip("/") != data["url"]:
         raise ValueError("La dirección no coincide con el comercio autorizado. Importá su kit de conexión.")
     if not hmac.compare_digest(_fingerprint(data["ca"]), data["sha256"]):
@@ -77,12 +90,59 @@ def opciones_http(url: str, *, origen=None) -> dict:
     return {"verify": context, "trust_env": False}
 
 
-def vincular_pos(url: str, codigo: str, terminal_id: str) -> str:
+def credencial_vinculada(*, origen=None):
+    path = Path(origen or TRUST_FILE)
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    token = data.get("credential")
+    if token is None:
+        return None
+    if not isinstance(token, str) or not token.startswith("posd_") or len(token) != 53:
+        raise ValueError("Credencial local inválida. Volvé a vincular la caja.")
+    return token
+
+
+def opciones_pos(url, token, *, origen=None):
+    if not isinstance(token, str) or not token.startswith("posd_"):
+        return opciones_http(url, origen=origen)
+    path = Path(origen or TRUST_FILE)
+    if not path.is_file():
+        raise ValueError("Importá el kit y volvé a vincular la caja antes de conectar.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    current = data.get("credential")
+    if not isinstance(current, str) or not hmac.compare_digest(token, current):
+        raise ValueError("La credencial no pertenece al perfil actual. Volvé a vincular la caja.")
+    return _opciones_perfil(url, data)
+
+
+def vincular_con_kit(url, pem, huella_confirmada, codigo, terminal_id, *, destino=None):
+    """Commit atomically only after the authenticated pairing succeeded."""
+    data = _perfil_confirmado(url, pem, huella_confirmada)
+    options = _opciones_perfil(data["url"], data)
+    token = vincular_pos(data["url"], codigo, terminal_id, options=options)
+    data["credential"] = token
+    _guardar_perfil(data, destino=destino)
+    return token
+
+
+def vincular_con_perfil(url, codigo, terminal_id):
+    path = TRUST_FILE
+    if not path.is_file():
+        raise ValueError("Importá primero el kit del comercio.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    token = vincular_pos(url, codigo, terminal_id, options=_opciones_perfil(url, data))
+    data["credential"] = token
+    _guardar_perfil(data)
+    return token
+
+
+def vincular_pos(url: str, codigo: str, terminal_id: str, *, options=None) -> str:
     """Canjear un código exclusivamente con la CA del comercio ya confirmada."""
     import httpx
 
     url = validar_url_servidor(url)
-    options = opciones_http(url)
+    options = opciones_http(url) if options is None else options
     if not isinstance(options.get("verify"), ssl.SSLContext):
         raise ValueError("Importá y confirmá primero el kit de conexión del comercio.")
     code = (codigo or "").strip()

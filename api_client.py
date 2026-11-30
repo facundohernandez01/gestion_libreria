@@ -9,7 +9,7 @@ import os
 from typing import Any, Optional
 
 import httpx
-from services.client_tls import opciones_http
+from services.client_tls import opciones_http, opciones_pos
 
 
 class ApiClient:
@@ -20,8 +20,13 @@ class ApiClient:
         self.api_key = api_key if api_key is not None else settings.api_key
         self._headers = {"X-API-Key": self.api_key}
 
+    def _tls_options(self):
+        if self.api_key.startswith("posd_"):
+            return opciones_pos(self.base_url, self.api_key)
+        return opciones_http(self.base_url)
+
     def _get(self, path, params=None):
-        r = httpx.get(self.base_url + path, params=params, headers=self._headers, timeout=15, **opciones_http(self.base_url))
+        r = httpx.get(self.base_url + path, params=params, headers=self._headers, timeout=15, **self._tls_options())
         r.raise_for_status()
         return r.json()
 
@@ -34,7 +39,7 @@ class ApiClient:
 
     def _admin_request(self, method, path, json=None):
         response = httpx.request(method, self.base_url + path,
-                                 json=json, headers=self._admin_headers(), timeout=15, **opciones_http(self.base_url))
+                                 json=json, headers=self._admin_headers(), timeout=15, **self._tls_options())
         response.raise_for_status()
         return response.json()
 
@@ -67,7 +72,7 @@ class ApiClient:
         return result["ok"], result["error"]
 
     def _post(self, path, json=None, params=None):
-        r = httpx.post(self.base_url + path, json=json, params=params, headers=self._headers, timeout=15, **opciones_http(self.base_url))
+        r = httpx.post(self.base_url + path, json=json, params=params, headers=self._headers, timeout=15, **self._tls_options())
         r.raise_for_status()
         return r.json()
 
@@ -79,7 +84,7 @@ class ApiClient:
                 self.base_url + "/pos/auth/login",
                 json={"usuario": usuario, "clave": clave},
                 headers={**self._headers, "X-Terminal-Id": terminal_id()},
-                timeout=8, **opciones_http(self.base_url),
+                timeout=8, **self._tls_options(),
             )
         except httpx.RequestError as exc:
             # No reportar una desconexión como si la contraseña fuera inválida.
@@ -109,7 +114,7 @@ class ApiClient:
 
     def health(self) -> bool:
         try:
-            return httpx.get(self.base_url + "/health", timeout=5, **opciones_http(self.base_url)).status_code == 200
+            return httpx.get(self.base_url + "/health", timeout=5, **self._tls_options()).status_code == 200
         except Exception:
             return False
 
@@ -154,7 +159,7 @@ class ApiClient:
             self.base_url + f"/tienda/admin/productos/{int(producto_id)}",
             json={"disponible": disponible, "imagen_base64": imagen_base64,
                   "imagen_nombre": imagen_nombre, "imagen_url": imagen_url},
-            headers=self._headers, timeout=30, **opciones_http(self.base_url),
+            headers=self._headers, timeout=30, **self._tls_options(),
         )
         response.raise_for_status()
         return response.json()
@@ -391,7 +396,7 @@ class ApiClient:
             self.base_url + "/admin/backups/validar",
             content=contenido,
             headers=headers,
-            timeout=120, **opciones_http(self.base_url),
+            timeout=120, **self._tls_options(),
         )
         respuesta.raise_for_status()
         return respuesta.json()
@@ -411,7 +416,7 @@ class ApiClient:
         try:
             with httpx.stream(
                 "GET", self.base_url + "/admin/backups/exportar",
-                headers=self._admin_headers(), timeout=180, **opciones_http(self.base_url),
+                headers=self._admin_headers(), timeout=180, **self._tls_options(),
             ) as respuesta:
                 respuesta.raise_for_status()
                 with tempfile.NamedTemporaryFile(

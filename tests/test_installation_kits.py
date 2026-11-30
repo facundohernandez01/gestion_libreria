@@ -234,3 +234,35 @@ def test_importar_suite_verifica_integridad_y_conserva_anterior(tmp_path):
 def test_kit_native_https_unprivileged_port(tmp_path, ca_publica):
     from services.installation_kits import validar_url_servidor
     assert validar_url_servidor("https://192.168.1.42:8443") == "https://192.168.1.42:8443"
+
+
+def test_vinculacion_fallida_no_sustituye_perfil_ni_expone_credencial(ca_publica,tmp_path,monkeypatch):
+    from services import client_tls
+    _, public, fingerprint = ca_publica
+    profile = tmp_path/"trust.json"
+    a = "https://192.168.1.10"
+    b = "https://192.168.1.11"
+    old = "posd_"+"a"*48
+    new = "posd_"+"b"*48
+    monkeypatch.setattr(client_tls,"vincular_pos",lambda *a,**k:old)
+    client_tls.vincular_con_kit(a,public.decode(),fingerprint,"code","terminal",destino=profile)
+    snapshot = profile.read_bytes()
+    def reject(*a,**k):
+        raise ValueError("Código vencido")
+    monkeypatch.setattr(client_tls,"vincular_pos",reject)
+    with pytest.raises(ValueError):
+        client_tls.vincular_con_kit(b,public.decode(),fingerprint,"code","terminal",destino=profile)
+    assert profile.read_bytes()==snapshot
+    assert client_tls.credencial_vinculada(origen=profile)==old
+    assert client_tls.opciones_pos(a,old,origen=profile)["verify"].check_hostname
+    with pytest.raises(ValueError):
+        client_tls.opciones_pos(b,old,origen=profile)
+    with pytest.raises(ValueError):
+        client_tls.opciones_pos("http://192.168.1.10",old,origen=profile)
+    with pytest.raises(ValueError):
+        client_tls.opciones_pos(a,old,origen=tmp_path/"missing.json")
+    monkeypatch.setattr(client_tls,"vincular_pos",lambda *a,**k:new)
+    client_tls.vincular_con_kit(b,public.decode(),fingerprint,"code","terminal",destino=profile)
+    with pytest.raises(ValueError):
+        client_tls.opciones_pos(b,old,origen=profile)
+    assert client_tls.opciones_pos(b,new,origen=profile)["verify"].check_hostname

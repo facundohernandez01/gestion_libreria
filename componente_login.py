@@ -278,29 +278,28 @@ def LoginView(db_manager, on_login, page: ft.Page, on_licencia=None):
             progreso.visible = True
             page.update()
             try:
+                address = (url.value or "").strip()
+                code = (codigo_pos.value or "").strip()
                 if kit_pendiente is not None:
-                    if modo.value != "cliente":
-                        raise ValueError("El kit corresponde a una terminal cliente.")
-                    if url.value != kit_pendiente[0]:
-                        raise ValueError("La dirección debe coincidir con el kit.")
-                    client_tls.guardar_confianza(
-                        kit_pendiente[0], kit_pendiente[1], huella.value or "")
-                elif modo.value == "cliente":
-                    client_tls.opciones_http((url.value or "").strip())
-                if (codigo_pos.value or "").strip():
+                    if modo.value != "cliente" or address != kit_pendiente[0]:
+                        raise ValueError("La dirección debe coincidir con el kit POS.")
+                    if not code:
+                        raise ValueError("Ingresá el código de vinculación generado en POS Server.")
+                    from core.terminal_identity import terminal_id
+                    await asyncio.to_thread(client_tls.vincular_con_kit,
+                        address, kit_pendiente[1], huella.value or "", code, terminal_id())
+                elif code:
                     if modo.value != "cliente":
                         raise ValueError("El código corresponde a una caja cliente.")
                     from core.terminal_identity import terminal_id
-                    from core.settings import guardar_credencial_pos
-                    token = await asyncio.to_thread(
-                        client_tls.vincular_pos, (url.value or "").strip(),
-                        codigo_pos.value, terminal_id())
-                    guardar_credencial_pos(token)
-                elif (clave.value or "").strip():
-                    from core.settings import guardar_clave_lan_local, credencial_pos_local
-                    if credencial_pos_local():
-                        raise ValueError("Esta caja ya tiene identidad individual. Usá un código nuevo para vincularla.")
-                    guardar_clave_lan_local(clave.value)
+                    await asyncio.to_thread(client_tls.vincular_con_perfil, address, code, terminal_id())
+                elif modo.value == "cliente":
+                    client_tls.opciones_http(address)
+                    if (clave.value or "").strip():
+                        from core.settings import guardar_clave_lan_local, credencial_pos_local
+                        if credencial_pos_local():
+                            raise ValueError("Esta caja ya tiene identidad individual. Usá un código nuevo para vincularla.")
+                        guardar_clave_lan_local(clave.value)
                 db_local.set_config("MODO_RED", modo.value)
                 db_local.set_config("SERVER_URL", (url.value or "").strip())
             except (ValueError, OSError) as exc:
