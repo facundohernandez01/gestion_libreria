@@ -8,10 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULE_DIRS = ("core", "services", "adapters", "utils", "components", "models", "repositories")
+MODULE_DIRS = ("core", "services", "adapters", "utils", "components", "models", "repositories", "ui", "vendor")
 ASSET_DIRS = ("assets", "img")
 BLOCKED_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".pem", ".key", ".p12", ".pfx", ".crt", ".cer", ".env", ".zip", ".bak"}
 ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".ico", ".svg", ".gif", ".ttf", ".otf", ".wav", ".mp3"}
@@ -79,6 +80,23 @@ def windows_setup(role, source, output):
         f"/DRole={role}", f"/DAppExe={executables[0].name}",
         str(ROOT / "distribution" / "windows_setup.iss"), cwd=ROOT)
 
+def linux_setup(role, source, output):
+    """Make an assisted per-user bundle from the already validated build tree."""
+    prefix = "Kiosmico" if role == "pos" else "IntraShopServer"
+    executable = "kiosmico" if role == "pos" else "IntraShopServer"
+    if not (source / executable).is_file():
+        raise RuntimeError(f"Missing Linux executable: {executable}")
+    with tempfile.TemporaryDirectory(prefix="intrashop-linux-setup-") as tmp:
+        root = Path(tmp)
+        script = root / "Instalar.sh"
+        shutil.copy2(ROOT / "distribution" / "linux_install.sh", script)
+        script.chmod(0o755)
+        (root / "role.txt").write_text(role, encoding="ascii")
+        with tarfile.open(output / f"{prefix}-linux-setup.tar.gz", "w:gz") as archive:
+            archive.add(script, arcname="Instalar.sh")
+            archive.add(root / "role.txt", arcname="role.txt")
+            archive.add(source, arcname="payload")
+
 def build(role, output, platform):
     with tempfile.TemporaryDirectory(prefix="intrashop-build-") as tmp:
         stage = Path(tmp)
@@ -101,6 +119,8 @@ def build(role, output, platform):
             zip_tree(source, output / f"Kiosmico-{platform}-portable.zip")
             if platform == "windows":
                 windows_setup(role, source, output)
+            else:
+                linux_setup(role, source, output)
         else:
             storefront = ROOT / "intrashop" / "dist"
             if not (storefront / "index.html").is_file():
@@ -124,6 +144,8 @@ def build(role, output, platform):
             zip_tree(source, output / f"IntraShopServer-{platform}-portable.zip")
             if platform == "windows":
                 windows_setup(role, source, output)
+            else:
+                linux_setup(role, source, output)
 
 def main():
     parser = argparse.ArgumentParser()

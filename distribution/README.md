@@ -41,3 +41,7 @@ El mismo workflow genera `Kiosmico-windows-setup.exe` e `IntraShopServer-windows
 ## HTTPS sin privilegios elevados
 
 Las nuevas instalaciones nativas Linux usan HTTPS en 8443, sin root, sudo, setcap ni cambios globales del kernel. Windows conserva 443. El puerto se registra en el perfil y en el kit, y los clientes POS y Tauri lo aceptan y conservan. Los perfiles anteriores sin puerto mantienen 443. El firewall del equipo puede requerir autorización de entrada específica para la LAN.
+
+## Instaladores asistidos Linux
+
+Cada build genera también `Kiosmico-linux-setup.tar.gz` o `IntraShopServer-linux-setup.tar.gz`. Extraer el paquete, abrir `Instalar.sh` como usuario normal y confirmar. El asistente usa Zenity o KDialog si están disponibles; de lo contrario muestra una confirmación de terminal. Instala bajo `~/.local/share/intrashop/apps/` y crea acceso en el menú de aplicaciones. No elimina datos ni migra instalaciones portables anteriores. Las dependencias gráficas del sistema y el firewall deben estar disponibles. El artefacto integral exige ambos paquetes Linux. Los ZIP portables se conservan. Esta primera versión admite rutas de usuario con caracteres ASCII alfanuméricos, guiones, puntos y barras.

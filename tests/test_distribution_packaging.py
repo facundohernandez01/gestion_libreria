@@ -15,8 +15,12 @@ def test_collect_requires_assisted_windows_setups(tmp_path):
         collect(source, tmp_path / "incomplete")
     for role, prefix in (("pos", "Kiosmico"), ("servidor", "IntraShopServer")):
         (source / f"suite-{role}-windows-latest" / f"{prefix}-windows-setup.exe").write_bytes(b"test setup")
+    with pytest.raises(RuntimeError, match="Missing assisted Linux setup"):
+        collect(source, tmp_path / "incomplete-linux")
+    for role, prefix in (("pos", "Kiosmico"), ("servidor", "IntraShopServer")):
+        (source / f"suite-{role}-ubuntu-24.04" / f"{prefix}-linux-setup.tar.gz").write_bytes(b"test setup")
     output = tmp_path / "complete"
     collect(source, output)
     manifest = json.loads((output / "manifest.json").read_text())
-    assert len(manifest["artifacts"]) == 8
+    assert len(manifest["artifacts"]) == 10
     assert all(len(row["sha256"]) == 64 for row in manifest["artifacts"])
